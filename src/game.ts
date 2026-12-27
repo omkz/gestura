@@ -82,7 +82,7 @@ interface EggStep {
   eggs: Egg[]
   effects: GameEffect[]
   caught: number
-  hits: { atMs: number; points: number }[]
+  hits: { atMs: number; effect: GameEffect }[]
   lastBreakAt: number | null
 }
 
@@ -167,7 +167,7 @@ function stepEggs(
   const elapsedMs = toClock - fromClock
   const remaining: Egg[] = []
   const effects: GameEffect[] = []
-  const hits: { atMs: number; points: number }[] = []
+  const hits: { atMs: number; effect: GameEffect }[] = []
   let caught = 0
   let lastBreakAt: number | null = null
 
@@ -182,8 +182,7 @@ function stepEggs(
       if (Math.abs(egg.x - crossingBasketX) <= BASKET_OPENING_HALF_WIDTH) {
         const points = practice ? 0 : POINTS_BY_KIND[egg.kind]
         if (egg.kind !== 'bomb') caught += 1
-        hits.push({ atMs: rimCrossingAt, points })
-        effects.push({
+        const effect: GameEffect = {
           type: 'catch',
           x: egg.x,
           y: BASKET_RIM_Y,
@@ -191,7 +190,9 @@ function stepEggs(
           basketCenterX: crossingBasketX,
           points,
           kind: egg.kind,
-        })
+        }
+        hits.push({ atMs: rimCrossingAt, effect })
+        effects.push(effect)
         continue
       }
     }
@@ -314,17 +315,21 @@ function advancePlay(state: GameState, next: GameState, stepMs: number, nowMs: n
     false,
     PLAY_DURATION_MS,
   )
+  let score = state.score
+  step.hits.sort((a, b) => a.atMs - b.atMs)
+  for (const hit of step.hits) {
+    const updatedScore = Math.max(0, score + hit.effect.points)
+    hit.effect.points = updatedScore - score
+    score = updatedScore
+  }
   const advanced: GameState = {
     ...next,
     playClockMs: toClock,
     nextDropIndex,
     catches: state.catches + step.caught,
-    score: step.hits
-      .slice()
-      .sort((a, b) => a.atMs - b.atMs)
-      .reduce((score, hit) => Math.max(0, score + hit.points), state.score),
+    score,
     eggs: step.eggs,
-    effects: [...next.effects, ...step.effects],
+    effects: step.effects.length > 0 ? next.effects.concat(step.effects) : next.effects,
   }
 
   if (toClock >= PLAY_DURATION_MS) {
@@ -346,7 +351,9 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
     ...tracking,
     lastUpdateAt: nowMs,
     effectClockMs,
-    effects: state.effects.filter((effect) => effectClockMs - effect.atMs < EFFECT_DURATION_MS),
+    effects: state.effects.some((effect) => effectClockMs - effect.atMs >= EFFECT_DURATION_MS)
+      ? state.effects.filter((effect) => effectClockMs - effect.atMs < EFFECT_DURATION_MS)
+      : state.effects,
   }
   const phaseAgeMs = nowMs - (state.phaseStartedAt ?? nowMs)
 

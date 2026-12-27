@@ -20,6 +20,84 @@ import type { DropKind } from './pattern'
 const DEMO_LOOP_MS = 2_400
 const DEMO_TARGETS = [0.3, 0.7] as const
 const HUD_HEIGHT = 36
+export const GOLDEN_PARTICLES = 8
+export const MAX_PARTICLES = 24
+
+export interface ParticlePoint {
+  x: number
+  y: number
+  radius: number
+  alpha: number
+}
+
+export interface TimerPulse {
+  scale: number
+  urgent: boolean
+}
+
+export interface ScorePop {
+  scale: number
+  color: string | null
+}
+
+export interface RenderOptions {
+  reducedMotion?: boolean
+}
+
+const PARTICLE_POINTS: ParticlePoint[] = Array.from({ length: MAX_PARTICLES }, () => ({
+  x: 0,
+  y: 0,
+  radius: 0,
+  alpha: 0,
+}))
+const TIMER_PULSE: TimerPulse = { scale: 1, urgent: false }
+const SCORE_POP: ScorePop = { scale: 1, color: null }
+const DEFAULT_RENDER_OPTIONS: RenderOptions = { reducedMotion: false }
+
+export function goldenParticle(
+  effect: GameEffect,
+  index: number,
+  ageMs: number,
+  out: ParticlePoint,
+  reducedMotion = false,
+): void {
+  const progress = reducedMotion ? 0 : Math.min(1, Math.max(0, ageMs / 600))
+  const angle = index * 2.399963 + effect.x * 0.013 + effect.atMs * 0.001
+  const distance = (10 + index % 4 * 3) * progress
+  out.x = effect.x + Math.cos(angle) * distance
+  out.y = effect.y - 7 + Math.sin(angle) * distance + progress * progress * 12
+  out.radius = 1.5 + index % 3 * 0.35
+  out.alpha = reducedMotion ? 0.65 : 1 - progress
+}
+
+export function timerPulse(remainingMs: number, reducedMotion = false): TimerPulse {
+  const urgent = remainingMs > 0 && remainingMs <= 10_000
+  TIMER_PULSE.urgent = urgent
+  TIMER_PULSE.scale = urgent && !reducedMotion
+    ? 1 + 0.04 * ((Math.sin((10_000 - Math.max(0, remainingMs)) / 250 * Math.PI * 2) + 1) / 2)
+    : 1
+  return TIMER_PULSE
+}
+
+export function scorePop(state: GameState, reducedMotion = false): ScorePop {
+  let latestCatch: GameEffect | null = null
+  for (const effect of state.effects) {
+    if (effect.type === 'catch' && effect.points !== 0 && (latestCatch === null || effect.atMs > latestCatch.atMs)) {
+      latestCatch = effect
+    }
+  }
+
+  const ageMs = latestCatch === null ? Number.POSITIVE_INFINITY : state.effectClockMs - latestCatch.atMs
+  if (latestCatch === null || ageMs < 0 || ageMs >= 300) {
+    SCORE_POP.scale = 1
+    SCORE_POP.color = null
+    return SCORE_POP
+  }
+
+  SCORE_POP.scale = reducedMotion ? 1 : 1 + Math.sin(ageMs / 300 * Math.PI) * 0.06
+  SCORE_POP.color = latestCatch.points < 0 ? '#b93832' : latestCatch.kind === 'golden' ? '#a86d13' : '#367742'
+  return SCORE_POP
+}
 
 function drawEgg(context: CanvasRenderingContext2D, x: number, y: number): void {
   context.fillStyle = '#fffdf5'
@@ -95,29 +173,102 @@ function drawBasket(context: CanvasRenderingContext2D, centerX: number, dip: num
   context.strokeRect(basketLeft, basketTop, BASKET_WIDTH, 10)
 }
 
-function drawEffect(context: CanvasRenderingContext2D, effect: GameEffect, ageMs: number): void {
+function drawBombExplosion(
+  context: CanvasRenderingContext2D,
+  effect: GameEffect,
+  progress: number,
+  reducedMotion: boolean,
+): void {
+  const burstProgress = reducedMotion ? 0.5 : progress
+  const outerRadius = 9 + burstProgress * 18
+  const innerRadius = outerRadius * 0.55
+  context.fillStyle = '#e66c39'
+  context.strokeStyle = '#ab382c'
+  context.lineWidth = 2
+  context.beginPath()
+  for (let point = 0; point < 12; point += 1) {
+    const angle = point * Math.PI / 6
+    const radius = point % 2 === 0 ? outerRadius : innerRadius
+    const x = effect.x + Math.cos(angle) * radius
+    const y = effect.y - 5 + Math.sin(angle) * radius * 0.8
+    if (point === 0) context.moveTo(x, y)
+    else context.lineTo(x, y)
+  }
+  context.closePath()
+  context.fill()
+  context.stroke()
+
+  context.fillStyle = '#55575c'
+  for (let puff = 0; puff < 3; puff += 1) {
+    const angle = puff * Math.PI * 2 / 3 - Math.PI / 2
+    const distance = reducedMotion ? 12 : 7 + progress * 12
+    context.beginPath()
+    context.arc(
+      effect.x + Math.cos(angle) * distance,
+      effect.y - 5 + Math.sin(angle) * distance * 0.55,
+      reducedMotion ? 4 : 3 + progress * 2,
+      0,
+      Math.PI * 2,
+    )
+    context.fill()
+  }
+}
+
+function drawGoldenParticles(
+  context: CanvasRenderingContext2D,
+  effect: GameEffect,
+  ageMs: number,
+  reducedMotion: boolean,
+  available: number,
+): number {
+  const count = Math.min(GOLDEN_PARTICLES, available)
+  context.fillStyle = '#f2b928'
+  for (let index = 0; index < count; index += 1) {
+    const particle = PARTICLE_POINTS[index]!
+    goldenParticle(effect, index, ageMs, particle, reducedMotion)
+    context.globalAlpha = particle.alpha
+    context.beginPath()
+    context.moveTo(particle.x, particle.y - particle.radius * 2)
+    context.lineTo(particle.x + particle.radius * 0.55, particle.y - particle.radius * 0.55)
+    context.lineTo(particle.x + particle.radius * 2, particle.y)
+    context.lineTo(particle.x + particle.radius * 0.55, particle.y + particle.radius * 0.55)
+    context.lineTo(particle.x, particle.y + particle.radius * 2)
+    context.lineTo(particle.x - particle.radius * 0.55, particle.y + particle.radius * 0.55)
+    context.lineTo(particle.x - particle.radius * 2, particle.y)
+    context.lineTo(particle.x - particle.radius * 0.55, particle.y - particle.radius * 0.55)
+    context.closePath()
+    context.fill()
+  }
+  context.globalAlpha = reducedMotion ? 0.55 : 1
+  return count
+}
+
+function drawEffect(context: CanvasRenderingContext2D, effect: GameEffect, ageMs: number, reducedMotion: boolean): void {
   const progress = ageMs / EFFECT_DURATION_MS
-  context.globalAlpha = Math.max(0, 1 - progress)
+  context.globalAlpha = reducedMotion ? 0.55 : Math.max(0, 1 - progress)
 
   if (effect.type === 'catch') {
     context.strokeStyle = effect.kind === 'bomb' ? '#d34f45' : effect.kind === 'golden' ? '#e5a914' : '#5c9e64'
     context.lineWidth = 4
     context.beginPath()
-    context.arc(effect.x, effect.y - 5, 16 + progress * 18, 0, Math.PI * 2)
+    context.arc(effect.x, effect.y - 5, 16 + (reducedMotion ? 0 : progress * 18), 0, Math.PI * 2)
     context.stroke()
-    if (effect.points !== 0) {
-      context.fillStyle = effect.points < 0 ? '#b93832' : effect.kind === 'golden' ? '#a86d13' : '#367742'
+    if (effect.kind === 'bomb') drawBombExplosion(context, effect, progress, reducedMotion)
+    if (effect.points !== 0 || effect.kind === 'bomb') {
+      context.fillStyle = effect.kind === 'bomb' || effect.points < 0
+        ? '#b93832'
+        : effect.kind === 'golden' ? '#a86d13' : '#367742'
       context.font = 'bold 24px system-ui, sans-serif'
       context.textAlign = 'center'
       context.textBaseline = 'middle'
       const feedback = effect.points > 0 ? `+${effect.points}` : String(effect.points)
-      context.fillText(feedback, effect.x, effect.y - 36 - progress * 24)
+      context.fillText(feedback, effect.x, effect.y - 36 - (reducedMotion ? 0 : progress * 24))
     }
   } else {
     context.fillStyle = effect.kind === 'bomb' ? '#55575c' : effect.kind === 'golden' ? '#e5a914' : '#e0a84a'
     for (let shard = 0; shard < 4; shard += 1) {
       const angle = shard * Math.PI / 2 + Math.PI / 4
-      const distance = 8 + progress * 18
+      const distance = 8 + (reducedMotion ? 0 : progress * 18)
       const shardX = effect.x + Math.cos(angle) * distance
       const shardY = effect.y - 3 + Math.sin(angle) * distance * 0.45
       context.beginPath()
@@ -154,11 +305,32 @@ function drawPanel(context: CanvasRenderingContext2D, lines: readonly [string, n
   })
 }
 
-function drawHud(context: CanvasRenderingContext2D, state: GameState): void {
+function drawHud(context: CanvasRenderingContext2D, state: GameState, reducedMotion: boolean): void {
   context.fillStyle = 'rgba(43, 38, 32, 0.08)'
   context.fillRect(0, 0, WORLD_WIDTH, HUD_HEIGHT)
-  drawText(context, `Score ${scoreOf(state)}`, 16, HUD_HEIGHT / 2, 20, 'left')
-  drawText(context, `Time ${Math.ceil(remainingPlayMs(state) / 1000)}`, WORLD_WIDTH - 16, HUD_HEIGHT / 2, 20, 'right')
+
+  const pop = scorePop(state, reducedMotion)
+  context.save()
+  context.translate(16, HUD_HEIGHT / 2)
+  context.scale(pop.scale, pop.scale)
+  context.fillStyle = pop.color ?? '#2b2620'
+  context.font = 'bold 20px system-ui, sans-serif'
+  context.textAlign = 'left'
+  context.textBaseline = 'middle'
+  context.fillText(`Score ${scoreOf(state)}`, 0, 0)
+  context.restore()
+
+  const remainingMs = remainingPlayMs(state)
+  const pulse = timerPulse(state.phase === 'results' ? 0 : remainingMs, reducedMotion)
+  context.save()
+  context.translate(WORLD_WIDTH - 16, HUD_HEIGHT / 2)
+  context.scale(pulse.scale, pulse.scale)
+  context.fillStyle = pulse.urgent ? '#b93832' : '#2b2620'
+  context.font = 'bold 20px system-ui, sans-serif'
+  context.textAlign = 'right'
+  context.textBaseline = 'middle'
+  context.fillText(`Time ${Math.ceil(remainingMs / 1000)}`, 0, 0)
+  context.restore()
 }
 
 function drawReadyDemo(context: CanvasRenderingContext2D, nowMs: number): void {
@@ -180,7 +352,12 @@ function drawReadyDemo(context: CanvasRenderingContext2D, nowMs: number): void {
   context.fillText('✋', basketX, GROUND_Y + 28)
 }
 
-export function renderGame(context: CanvasRenderingContext2D, state: GameState): void {
+export function renderGame(
+  context: CanvasRenderingContext2D,
+  state: GameState,
+  options: RenderOptions = DEFAULT_RENDER_OPTIONS,
+): void {
+  const reducedMotion = options.reducedMotion ?? false
   const { canvas } = context
   context.save()
   context.scale(canvas.width / WORLD_WIDTH, canvas.height / WORLD_HEIGHT)
@@ -211,16 +388,28 @@ export function renderGame(context: CanvasRenderingContext2D, state: GameState):
   for (const effect of state.effects) {
     const ageMs = state.effectClockMs - effect.atMs
     if (effect.type === 'catch' && ageMs >= 0 && ageMs < 300) {
-      basketDip = Math.max(basketDip, Math.sin(ageMs / 300 * Math.PI) * 6)
+      if (!reducedMotion) basketDip = Math.max(basketDip, Math.sin(ageMs / 300 * Math.PI) * 6)
       if (effect.kind === 'bomb') basketFlash = '#dc6256'
       else if (basketFlash === null) basketFlash = effect.kind === 'golden' ? '#efbb59' : '#90bd79'
     }
   }
   drawBasket(context, state.basketCenterX, basketDip, basketFlash)
 
+  let particlesDrawn = 0
   for (const effect of state.effects) {
     const ageMs = state.effectClockMs - effect.atMs
-    if (ageMs >= 0 && ageMs < EFFECT_DURATION_MS) drawEffect(context, effect, ageMs)
+    if (ageMs >= 0 && ageMs < EFFECT_DURATION_MS) {
+      if (effect.type === 'catch' && effect.kind === 'golden' && particlesDrawn < MAX_PARTICLES) {
+        particlesDrawn += drawGoldenParticles(
+          context,
+          effect,
+          ageMs,
+          reducedMotion,
+          MAX_PARTICLES - particlesDrawn,
+        )
+      }
+      drawEffect(context, effect, ageMs, reducedMotion)
+    }
   }
 
   const secondsLeft = Math.ceil(phaseRemainingMs(state) / 1000)
@@ -233,18 +422,18 @@ export function renderGame(context: CanvasRenderingContext2D, state: GameState):
       drawText(context, String(secondsLeft), WORLD_WIDTH / 2, GROUND_Y / 2, 96)
       break
     case 'play':
-      drawHud(context, state)
+      drawHud(context, state, reducedMotion)
       break
     case 'paused':
-      drawHud(context, state)
+      drawHud(context, state, reducedMotion)
       drawPanel(context, [['Raise one hand to continue', 24], [`Resetting in ${secondsLeft}`, 18]])
       break
     case 'resuming':
-      drawHud(context, state)
+      drawHud(context, state, reducedMotion)
       drawText(context, String(secondsLeft), WORLD_WIDTH / 2, GROUND_Y / 2, 96)
       break
     case 'results':
-      drawHud(context, state)
+      drawHud(context, state, reducedMotion)
       drawPanel(context, [
         ["Time's up!", 28],
         [`Final score ${scoreOf(state)}`, 24],

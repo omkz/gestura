@@ -8,6 +8,12 @@ const context = canvas.getContext('2d')!
 const video = document.querySelector<HTMLVideoElement>('#camera-video')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const retryButton = document.querySelector<HTMLButtonElement>('#retry')!
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+const renderOptions = { reducedMotion: motionPreference.matches }
+
+motionPreference.addEventListener('change', (event) => {
+  renderOptions.reducedMotion = event.matches
+})
 
 let game = createGame()
 let tracker: HandTracker | null = null
@@ -54,7 +60,7 @@ function failSession(id: number, message: string): void {
   if (id !== sessionId) return
   stopSession()
   game = resetGame(game)
-  renderGame(context, game)
+  renderGame(context, game, renderOptions)
   showStatus(message)
   retryButton.hidden = false
 }
@@ -105,7 +111,7 @@ function startRenderLoop(id: number): void {
       game = updateGame(game, null, nowMs)
     }
 
-    renderGame(context, game)
+    renderGame(context, game, renderOptions)
     updateTrackingStatus()
     animationFrame = requestAnimationFrame(frame)
   }
@@ -166,5 +172,5 @@ async function startSession(): Promise<void> {
 retryButton.addEventListener('click', () => void startSession())
 window.addEventListener('pagehide', stopSession)
 
-renderGame(context, game)
+renderGame(context, game, renderOptions)
 void startSession()

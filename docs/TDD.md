@@ -13,7 +13,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | `hand.ts` | Convert camera frames into a normalized horizontal position or a missing-hand signal. |
 | `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
 | `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
-| `render.ts` | Draw the current state, prompts and feedback without changing gameplay. |
+| `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
 
 ## Camera and controls
 

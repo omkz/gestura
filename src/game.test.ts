@@ -183,7 +183,7 @@ describe('falling eggs', () => {
     let timed = startPlay(oneDrop(100, 0.5, 'bomb'))
     timed = step(timed, 0.5, timed.now + 100, 100)
     expect(scoreOf(timed.game)).toBe(0)
-    expect(timed.game.effects).toContainEqual(expect.objectContaining({ type: 'catch', kind: 'bomb', points: -20 }))
+    expect(timed.game.effects).toContainEqual(expect.objectContaining({ type: 'catch', kind: 'bomb', points: 0 }))
 
     timed = startPlay(oneDrop(100, 1, 'bomb'))
     timed = step(timed, 0.5, timed.now + 100, 100)
@@ -213,6 +213,7 @@ describe('falling eggs', () => {
     timed = startPlay(bombLast)
     timed = step(timed, 0.5, timed.now + 200, 100)
     expect(scoreOf(timed.game)).toBe(0)
+    expect(timed.game.effects).toContainEqual(expect.objectContaining({ type: 'catch', kind: 'bomb', points: -10 }))
   })
 
   it('uses the basket position interpolated at the crossing during a fast sweep', () => {
