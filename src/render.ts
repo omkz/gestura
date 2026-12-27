@@ -15,6 +15,7 @@ import {
   type GameEffect,
   type GameState,
 } from './game'
+import type { DropKind } from './pattern'
 
 const DEMO_LOOP_MS = 2_400
 const DEMO_TARGETS = [0.3, 0.7] as const
@@ -34,7 +35,47 @@ function drawEgg(context: CanvasRenderingContext2D, x: number, y: number): void 
   context.fill()
 }
 
-function drawBasket(context: CanvasRenderingContext2D, centerX: number, dip: number, flash: boolean): void {
+function drawObject(context: CanvasRenderingContext2D, x: number, y: number, kind: DropKind): void {
+  if (kind === 'normal') {
+    drawEgg(context, x, y)
+    return
+  }
+
+  if (kind === 'golden') {
+    context.fillStyle = '#ffd45c'
+    context.strokeStyle = '#a86d13'
+    context.lineWidth = 2
+    context.beginPath()
+    context.ellipse(x, y, EGG_RADIUS, EGG_RADIUS * 1.35, 0, 0, Math.PI * 2)
+    context.fill()
+    context.stroke()
+    context.fillStyle = '#fff3b0'
+    context.beginPath()
+    context.arc(x - 3, y - 5, 2.5, 0, Math.PI * 2)
+    context.fill()
+    return
+  }
+
+  context.fillStyle = '#34363a'
+  context.strokeStyle = '#17191c'
+  context.lineWidth = 2
+  context.beginPath()
+  context.arc(x, y, EGG_RADIUS, 0, Math.PI * 2)
+  context.fill()
+  context.stroke()
+  context.strokeStyle = '#9b5b39'
+  context.lineWidth = 3
+  context.beginPath()
+  context.moveTo(x + 5, y - 9)
+  context.quadraticCurveTo(x + 11, y - 18, x + 15, y - 12)
+  context.stroke()
+  context.fillStyle = '#f18b38'
+  context.beginPath()
+  context.arc(x + 15, y - 13, 2.5, 0, Math.PI * 2)
+  context.fill()
+}
+
+function drawBasket(context: CanvasRenderingContext2D, centerX: number, dip: number, flash: string | null): void {
   const basketLeft = centerX - BASKET_WIDTH / 2
   const basketTop = GROUND_Y - 44 + dip
   context.fillStyle = '#bd713b'
@@ -49,7 +90,7 @@ function drawBasket(context: CanvasRenderingContext2D, centerX: number, dip: num
   context.fill()
   context.stroke()
 
-  context.fillStyle = flash ? '#efbb59' : '#d89156'
+  context.fillStyle = flash ?? '#d89156'
   context.fillRect(basketLeft, basketTop, BASKET_WIDTH, 10)
   context.strokeRect(basketLeft, basketTop, BASKET_WIDTH, 10)
 }
@@ -59,20 +100,21 @@ function drawEffect(context: CanvasRenderingContext2D, effect: GameEffect, ageMs
   context.globalAlpha = Math.max(0, 1 - progress)
 
   if (effect.type === 'catch') {
-    context.strokeStyle = '#efac35'
+    context.strokeStyle = effect.kind === 'bomb' ? '#d34f45' : effect.kind === 'golden' ? '#e5a914' : '#5c9e64'
     context.lineWidth = 4
     context.beginPath()
     context.arc(effect.x, effect.y - 5, 16 + progress * 18, 0, Math.PI * 2)
     context.stroke()
-    if (effect.points > 0) {
-      context.fillStyle = '#b4661d'
+    if (effect.points !== 0) {
+      context.fillStyle = effect.points < 0 ? '#b93832' : effect.kind === 'golden' ? '#a86d13' : '#367742'
       context.font = 'bold 24px system-ui, sans-serif'
       context.textAlign = 'center'
       context.textBaseline = 'middle'
-      context.fillText(`+${effect.points}`, effect.x, effect.y - 36 - progress * 24)
+      const feedback = effect.points > 0 ? `+${effect.points}` : String(effect.points)
+      context.fillText(feedback, effect.x, effect.y - 36 - progress * 24)
     }
   } else {
-    context.fillStyle = '#e0a84a'
+    context.fillStyle = effect.kind === 'bomb' ? '#55575c' : effect.kind === 'golden' ? '#e5a914' : '#e0a84a'
     for (let shard = 0; shard < 4; shard += 1) {
       const angle = shard * Math.PI / 2 + Math.PI / 4
       const distance = 8 + progress * 18
@@ -130,7 +172,7 @@ function drawReadyDemo(context: CanvasRenderingContext2D, nowMs: number): void {
 
   context.globalAlpha = 0.55
   if (fall < 1) drawEgg(context, to, EGG_SPAWN_Y + fall * (BASKET_RIM_Y - EGG_SPAWN_Y))
-  drawBasket(context, basketX, fall >= 1 && t < 0.85 ? 4 : 0, fall >= 1)
+  drawBasket(context, basketX, fall >= 1 && t < 0.85 ? 4 : 0, fall >= 1 ? '#efbb59' : null)
   context.globalAlpha = 1
   context.font = '30px system-ui, sans-serif'
   context.textAlign = 'center'
@@ -161,16 +203,17 @@ export function renderGame(context: CanvasRenderingContext2D, state: GameState):
   }
 
   for (const egg of state.eggs) {
-    drawEgg(context, egg.x, eggY(egg, state.playClockMs))
+    drawObject(context, egg.x, eggY(egg, state.playClockMs), egg.kind)
   }
 
   let basketDip = 0
-  let basketFlash = false
+  let basketFlash: string | null = null
   for (const effect of state.effects) {
     const ageMs = state.effectClockMs - effect.atMs
     if (effect.type === 'catch' && ageMs >= 0 && ageMs < 300) {
       basketDip = Math.max(basketDip, Math.sin(ageMs / 300 * Math.PI) * 6)
-      basketFlash = true
+      if (effect.kind === 'bomb') basketFlash = '#dc6256'
+      else if (basketFlash === null) basketFlash = effect.kind === 'golden' ? '#efbb59' : '#90bd79'
     }
   }
   drawBasket(context, state.basketCenterX, basketDip, basketFlash)

@@ -7,20 +7,20 @@ Gestura is a collection of short motion games for visitors at a Cloud9 booth. A 
 
 ## First game — Egg Rush
 
-**“Move your hand to catch the eggs.”** Catch as many as you can in 60 seconds. Each egg is worth 10 points. A missed egg breaks on the ground and costs only the chance to score.
+**“Move your hand to catch eggs and avoid bombs.”** Catch as many as you can in 60 seconds. Normal eggs are worth 10 points, golden eggs are worth 30, and caught bombs subtract 20 points; the score cannot go below zero. Missing an object does not change the score.
 
 | Moment | What the player sees and does |
 | --- | --- |
 | Ready | A looping animation shows a hand moving a basket under a falling egg. Raise either hand to take control. |
-| Practice | Slow eggs fall one at a time. Catch one to start a three-second countdown. Practice earns no points. |
-| Play | Move the basket along the bottom of the screen. Watch the score and time remaining above the play area. |
+| Practice | Slow normal eggs fall one at a time. Catch one to start a three-second countdown. Practice earns no points. |
+| Play | Move the basket along the bottom of the screen. After the first ten seconds, golden eggs and bombs join normal eggs. Watch the score and time remaining above the play area. |
 | Finish | At zero, stop scoring and show the final score and number of eggs caught. After five seconds, return to Ready with a fresh round. |
 
 ## How it should feel
 
 - **Direct control.** Moving your hand to your left moves the basket to your left. A comfortable sweep should cover the full play area, seated or standing.
-- **Readable catches.** An egg scores once when it drops through the basket opening. The basket dips and a brief +10 appears. Keep the next egg visible.
-- **A close finish.** Start with short moves. Gradually increase the distance between drops and shorten the gaps. Use the same sequence for each player. Every egg should be reachable with a well-timed move.
+- **Readable catches.** An object scores once when it drops through the basket opening. The basket dips and brief positive or negative points appear. Keep the next object visible.
+- **A close finish.** Start with short moves. Gradually increase the travel and shorten the gaps while keeping eggs reachable with a well-timed move. Use the same seeded pattern for every player so scores are comparable. Across a round, aim for approximately 80% normal eggs, 10% golden eggs and 10% bombs.
 
 ## Booth behavior
 

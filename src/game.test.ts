@@ -14,7 +14,7 @@ import {
   updateGame,
   type GameState,
 } from './game'
-import type { DropPattern, PracticeSettings } from './pattern'
+import type { DropKind, DropPattern, PracticeSettings } from './pattern'
 
 const FAST_PRACTICE: PracticeSettings = { firstDelayMs: 0, gapMs: 100, fallMs: 100, unitXs: [0.5] }
 
@@ -31,8 +31,8 @@ function acquireTracking(unitX: number, pattern?: DropPattern): GameState {
   return game
 }
 
-function oneDrop(fallMs = 100, unitX = 0.5): DropPattern {
-  return { cycleMs: 120_000, drops: [{ atMs: 0, unitX, fallMs }] }
+function oneDrop(fallMs = 100, unitX = 0.5, kind: DropKind = 'normal'): DropPattern {
+  return { cycleMs: 120_000, drops: [{ atMs: 0, unitX, fallMs, kind }] }
 }
 
 function step(timed: Timed, sample: number | null, untilMs: number, stepMs = 50): Timed {
@@ -126,6 +126,7 @@ describe('tracking state', () => {
     expect(game.trackingStatus).toBe('searching')
     expect(game.phase).toBe('ready')
     expect(game.basketCenterX).toBe(320)
+    expect(game.pattern).toEqual(createGame().pattern)
     expect(updateGame(game, null, 1000).trackingStatus).toBe('searching')
   })
 })
@@ -158,6 +159,60 @@ describe('falling eggs', () => {
     expect(timed.game.eggs).toHaveLength(0)
     expect(timed.game.catches).toBe(1)
     expect(timed.game.effects.map((effect) => effect.type)).not.toContain('break')
+  })
+
+  it('catches a golden egg for 30 points, then deducts 20 for a caught bomb', () => {
+    const pattern: DropPattern = {
+      cycleMs: 120_000,
+      drops: [
+        { atMs: 0, unitX: 0.5, fallMs: 200, kind: 'golden' },
+        { atMs: 500, unitX: 0.5, fallMs: 200, kind: 'bomb' },
+      ],
+    }
+    let timed = startPlay(pattern)
+
+    timed = step(timed, 0.5, timed.now + 800)
+
+    expect(timed.game.catches).toBe(1)
+    expect(scoreOf(timed.game)).toBe(10)
+    expect(timed.game.effects.filter((effect) => effect.type === 'catch').map((effect) => effect.points))
+      .toEqual([30, -20])
+  })
+
+  it('floors a bomb penalty at zero and does not penalize a missed bomb', () => {
+    let timed = startPlay(oneDrop(100, 0.5, 'bomb'))
+    timed = step(timed, 0.5, timed.now + 100, 100)
+    expect(scoreOf(timed.game)).toBe(0)
+    expect(timed.game.effects).toContainEqual(expect.objectContaining({ type: 'catch', kind: 'bomb', points: -20 }))
+
+    timed = startPlay(oneDrop(100, 1, 'bomb'))
+    timed = step(timed, 0.5, timed.now + 100, 100)
+    expect(scoreOf(timed.game)).toBe(0)
+    expect(timed.game.effects).toContainEqual(expect.objectContaining({ type: 'break', kind: 'bomb', points: 0 }))
+  })
+
+  it('applies multiple collision scores in rim-crossing order within one update', () => {
+    const bombFirst: DropPattern = {
+      cycleMs: 120_000,
+      drops: [
+        { atMs: 0, unitX: 0.5, fallMs: 200, kind: 'normal' },
+        { atMs: 50, unitX: 0.5, fallMs: 120, kind: 'bomb' },
+      ],
+    }
+    let timed = startPlay(bombFirst)
+    timed = step(timed, 0.5, timed.now + 200, 100)
+    expect(scoreOf(timed.game)).toBe(10)
+
+    const bombLast: DropPattern = {
+      cycleMs: 120_000,
+      drops: [
+        { atMs: 0, unitX: 0.5, fallMs: 120, kind: 'normal' },
+        { atMs: 50, unitX: 0.5, fallMs: 120, kind: 'bomb' },
+      ],
+    }
+    timed = startPlay(bombLast)
+    timed = step(timed, 0.5, timed.now + 200, 100)
+    expect(scoreOf(timed.game)).toBe(0)
   })
 
   it('uses the basket position interpolated at the crossing during a fast sweep', () => {
@@ -213,7 +268,9 @@ describe('round flow', () => {
     expect(timed.game.eggs).toHaveLength(0)
     expect(timed.game.catches).toBe(0)
     expect(scoreOf(timed.game)).toBe(0)
-    expect(timed.game.effects).toContainEqual(expect.objectContaining({ type: 'catch', points: 0 }))
+    expect(timed.game.effects).toContainEqual(expect.objectContaining({ type: 'catch', kind: 'normal', points: 0 }))
+    expect(timed.game.effects.filter((effect) => effect.type === 'catch').every((effect) => effect.kind === 'normal'))
+      .toBe(true)
   })
 
   it('starts play with zero catches after a three-second countdown', () => {

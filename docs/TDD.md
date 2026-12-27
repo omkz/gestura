@@ -12,7 +12,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | `main.ts` | Initialize assets and camera, run one animation loop, handle retry and shutdown. |
 | `hand.ts` | Convert camera frames into a normalized horizontal position or a missing-hand signal. |
 | `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
-| `pattern.ts` | Define the shared drop sequence and difficulty settings. |
+| `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
 | `render.ts` | Draw the current state, prompts and feedback without changing gameplay. |
 
 ## Camera and controls
@@ -27,7 +27,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | State | Behavior and transition |
 | --- | --- |
 | Ready | Center the basket, clear the round and loop the control demo. |
-| Practice | Drop one slow egg at a time. A catch clears practice eggs and starts a three-second countdown. Award no points. |
+| Practice | Drop one slow normal egg at a time. A catch clears practice eggs and starts a three-second countdown. Award no points. |
 | Play | Start at zero catches. Advance only active play time. At 60 seconds, freeze results before processing further catches. |
 | Tracking lost | Freeze play, including the drop schedule. Show “Raise one hand to continue.” On stable return, allow repositioning during a two-second countdown, then resume. After ten seconds of absence, return to Ready. |
 | Results | Show catches and points for five seconds, then reset to Ready. |
@@ -36,15 +36,17 @@ Use a monotonic clock. On tracking loss during practice or the initial countdown
 
 ## Drops and scoring
 
-Use a fixed list of spawn times, horizontal positions and fall durations for every round. Begin near center, widen the moves and shorten the gaps. Check reachability on the target laptop. Keep gameplay coordinates independent of canvas resolution.
+Generate the round's spawn times, horizontal positions, fall durations and object kinds with a seeded pseudo-random generator. Use the same fixed seed for every round so players face the same pattern. Balance left and right positions without a predictable alternating sequence. Begin near center, widen the moves and shorten the gaps while keeping each catchable drop reachable based on the time between rim crossings. Keep gameplay coordinates independent of canvas resolution.
 
-When an egg's center crosses the basket rim from above, interpolate the egg and basket positions at that instant. If the center is inside the opening and play time is under 60 seconds, remove the egg, increment catches and flash **+10** with a basket dip. Misses break at ground level. Derive score as `10 × catches`.
+Keep practice eggs normal-only. The first ten seconds of play also contain only normal eggs; after that, target an approximate full-round mix of 80% normal eggs, 10% golden eggs and 10% bombs. Place bombs away from the straight path between neighboring catchable drops.
+
+When an object's center crosses the basket rim from above, interpolate the basket position at that instant. If the center is inside the opening and play time is under 60 seconds, remove the object and apply its points: normal `+10`, golden `+30`, bomb `−20`. Floor score at zero and show brief positive or negative feedback. Count caught eggs, not bombs, in the round's catch total. Missed objects break at ground level without changing score.
 
 ## Offline build and verification
 
 Bundle the model and matching WASM runtime under `public/`. Pin dependencies and serve the built `dist/` directory on localhost. Use local assets throughout. Stop camera tracks and close the detector on shutdown.
 
-- **Vitest** — Test mirrored edges, practice scoring, fast crossings, misses, pause and resume, the exact cutoff and consecutive resets with simulated time.
+- **Vitest** — Test seeded repeatability, left/right balance, object rates and unlock timing, reachable drops, object scoring and score floor, practice scoring, fast crossings, misses, pause and resume, the exact cutoff and consecutive resets with simulated time.
 - **Booth test** — Disconnect Wi-Fi, start the local build with a cold browser cache and complete three rounds. Try both hands separately, seated and standing. Verify camera recovery, reachable drops and a clean handoff.
 
 Build in order. Verify basket control first, then catches, then the full round and offline reset.

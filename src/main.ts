@@ -24,7 +24,7 @@ function updateTrackingStatus(): void {
     ready: game.acquisitionStartedAt === null ? 'Raise one hand to begin.' : 'Hand found — hold steady…',
     practice: 'Practice — catch one egg to start the round.',
     countdown: 'Get ready…',
-    play: 'Hand tracked — catch the eggs!',
+    play: 'Hand tracked — catch eggs, avoid bombs!',
     paused: 'Raise one hand to continue.',
     resuming: 'Hand found — resuming…',
     results: 'Round over.',
