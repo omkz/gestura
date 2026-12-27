@@ -8,14 +8,15 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sync:wasm": "node -e \"const fs = require('node:fs'); const path = require('node:path'); const source = 'node_modules/@mediapipe/tasks-vision/wasm'; const target = 'public/mediapipe/wasm'; fs.mkdirSync(target, { recursive: true }); for (const file of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'vision_wasm_module_internal.js', 'vision_wasm_module_internal.wasm']) fs.copyFileSync(path.join(source, file), path.join(target, file));\""
   },
   "devDependencies": {
-    "typescript": "~7.1.2",
-    "vite": "^8.4.5",
-    "vitest": "^5.1.2"
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^1.5.0"
+    "@mediapipe/tasks-vision": "1.5.0"
   }
 }
