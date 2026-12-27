@@ -1,14 +1,24 @@
 import {
+  BASKET_RIM_Y,
   BASKET_WIDTH,
   EFFECT_DURATION_MS,
   EGG_RADIUS,
+  EGG_SPAWN_Y,
   GROUND_Y,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  basketCenterFromUnit,
   eggY,
+  phaseRemainingMs,
+  remainingPlayMs,
+  scoreOf,
   type GameEffect,
   type GameState,
 } from './game'
+
+const DEMO_LOOP_MS = 2_400
+const DEMO_TARGETS = [0.3, 0.7] as const
+const HUD_HEIGHT = 36
 
 function drawEgg(context: CanvasRenderingContext2D, x: number, y: number): void {
   context.fillStyle = '#fffdf5'
@@ -24,6 +34,26 @@ function drawEgg(context: CanvasRenderingContext2D, x: number, y: number): void 
   context.fill()
 }
 
+function drawBasket(context: CanvasRenderingContext2D, centerX: number, dip: number, flash: boolean): void {
+  const basketLeft = centerX - BASKET_WIDTH / 2
+  const basketTop = GROUND_Y - 44 + dip
+  context.fillStyle = '#bd713b'
+  context.strokeStyle = '#70452e'
+  context.lineWidth = 4
+  context.beginPath()
+  context.moveTo(basketLeft + 5, basketTop + 6)
+  context.lineTo(basketLeft + 13, GROUND_Y - 4 + dip)
+  context.lineTo(basketLeft + BASKET_WIDTH - 13, GROUND_Y - 4 + dip)
+  context.lineTo(basketLeft + BASKET_WIDTH - 5, basketTop + 6)
+  context.closePath()
+  context.fill()
+  context.stroke()
+
+  context.fillStyle = flash ? '#efbb59' : '#d89156'
+  context.fillRect(basketLeft, basketTop, BASKET_WIDTH, 10)
+  context.strokeRect(basketLeft, basketTop, BASKET_WIDTH, 10)
+}
+
 function drawEffect(context: CanvasRenderingContext2D, effect: GameEffect, ageMs: number): void {
   const progress = ageMs / EFFECT_DURATION_MS
   context.globalAlpha = Math.max(0, 1 - progress)
@@ -34,10 +64,13 @@ function drawEffect(context: CanvasRenderingContext2D, effect: GameEffect, ageMs
     context.beginPath()
     context.arc(effect.x, effect.y - 5, 16 + progress * 18, 0, Math.PI * 2)
     context.stroke()
-    context.fillStyle = '#efac35'
-    context.beginPath()
-    context.arc(effect.x, effect.y - 5, 4, 0, Math.PI * 2)
-    context.fill()
+    if (effect.points > 0) {
+      context.fillStyle = '#b4661d'
+      context.font = 'bold 24px system-ui, sans-serif'
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.fillText(`+${effect.points}`, effect.x, effect.y - 36 - progress * 24)
+    }
   } else {
     context.fillStyle = '#e0a84a'
     for (let shard = 0; shard < 4; shard += 1) {
@@ -57,6 +90,54 @@ function drawEffect(context: CanvasRenderingContext2D, effect: GameEffect, ageMs
   context.globalAlpha = 1
 }
 
+function drawText(context: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'center'): void {
+  context.fillStyle = '#2b2620'
+  context.font = `bold ${size}px system-ui, sans-serif`
+  context.textAlign = align
+  context.textBaseline = 'middle'
+  context.fillText(text, x, y)
+}
+
+function drawPanel(context: CanvasRenderingContext2D, lines: readonly [string, number][]): void {
+  const lineHeight = 44
+  const height = lines.length * lineHeight + 28
+  const top = (GROUND_Y - height) / 2 + HUD_HEIGHT / 2
+  context.fillStyle = 'rgba(246, 241, 232, 0.92)'
+  context.strokeStyle = '#8d7964'
+  context.lineWidth = 2
+  context.fillRect(WORLD_WIDTH / 2 - 210, top, 420, height)
+  context.strokeRect(WORLD_WIDTH / 2 - 210, top, 420, height)
+  lines.forEach(([text, size], index) => {
+    drawText(context, text, WORLD_WIDTH / 2, top + 14 + lineHeight * (index + 0.5), size)
+  })
+}
+
+function drawHud(context: CanvasRenderingContext2D, state: GameState): void {
+  context.fillStyle = 'rgba(43, 38, 32, 0.08)'
+  context.fillRect(0, 0, WORLD_WIDTH, HUD_HEIGHT)
+  drawText(context, `Score ${scoreOf(state)}`, 16, HUD_HEIGHT / 2, 20, 'left')
+  drawText(context, `Time ${Math.ceil(remainingPlayMs(state) / 1000)}`, WORLD_WIDTH - 16, HUD_HEIGHT / 2, 20, 'right')
+}
+
+function drawReadyDemo(context: CanvasRenderingContext2D, nowMs: number): void {
+  const loop = Math.floor(nowMs / DEMO_LOOP_MS)
+  const t = (nowMs % DEMO_LOOP_MS) / DEMO_LOOP_MS
+  const from = basketCenterFromUnit(DEMO_TARGETS[(loop + 1) % DEMO_TARGETS.length]!)
+  const to = basketCenterFromUnit(DEMO_TARGETS[loop % DEMO_TARGETS.length]!)
+  const move = Math.min(1, t / 0.5)
+  const basketX = from + (to - from) * (move * move * (3 - 2 * move))
+  const fall = Math.min(1, t / 0.75)
+
+  context.globalAlpha = 0.55
+  if (fall < 1) drawEgg(context, to, EGG_SPAWN_Y + fall * (BASKET_RIM_Y - EGG_SPAWN_Y))
+  drawBasket(context, basketX, fall >= 1 && t < 0.85 ? 4 : 0, fall >= 1)
+  context.globalAlpha = 1
+  context.font = '30px system-ui, sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.fillText('✋', basketX, GROUND_Y + 28)
+}
+
 export function renderGame(context: CanvasRenderingContext2D, state: GameState): void {
   const { canvas } = context
   context.save()
@@ -72,6 +153,13 @@ export function renderGame(context: CanvasRenderingContext2D, state: GameState):
   context.lineTo(WORLD_WIDTH, GROUND_Y)
   context.stroke()
 
+  if (state.phase === 'ready') {
+    drawReadyDemo(context, state.lastUpdateAt ?? 0)
+    drawPanel(context, [['Move your hand to catch the eggs', 24], ['Raise either hand to take control', 20]])
+    context.restore()
+    return
+  }
+
   for (const egg of state.eggs) {
     drawEgg(context, egg.x, eggY(egg, state.playClockMs))
   }
@@ -79,34 +167,48 @@ export function renderGame(context: CanvasRenderingContext2D, state: GameState):
   let basketDip = 0
   let basketFlash = false
   for (const effect of state.effects) {
-    const ageMs = state.playClockMs - effect.atMs
+    const ageMs = state.effectClockMs - effect.atMs
     if (effect.type === 'catch' && ageMs >= 0 && ageMs < 300) {
       basketDip = Math.max(basketDip, Math.sin(ageMs / 300 * Math.PI) * 6)
       basketFlash = true
     }
   }
-
-  const basketLeft = state.basketCenterX - BASKET_WIDTH / 2
-  const basketTop = GROUND_Y - 44 + basketDip
-  context.fillStyle = '#bd713b'
-  context.strokeStyle = '#70452e'
-  context.lineWidth = 4
-  context.beginPath()
-  context.moveTo(basketLeft + 5, basketTop + 6)
-  context.lineTo(basketLeft + 13, GROUND_Y - 4 + basketDip)
-  context.lineTo(basketLeft + BASKET_WIDTH - 13, GROUND_Y - 4 + basketDip)
-  context.lineTo(basketLeft + BASKET_WIDTH - 5, basketTop + 6)
-  context.closePath()
-  context.fill()
-  context.stroke()
-
-  context.fillStyle = basketFlash ? '#efbb59' : '#d89156'
-  context.fillRect(basketLeft, basketTop, BASKET_WIDTH, 10)
-  context.strokeRect(basketLeft, basketTop, BASKET_WIDTH, 10)
+  drawBasket(context, state.basketCenterX, basketDip, basketFlash)
 
   for (const effect of state.effects) {
-    const ageMs = state.playClockMs - effect.atMs
+    const ageMs = state.effectClockMs - effect.atMs
     if (ageMs >= 0 && ageMs < EFFECT_DURATION_MS) drawEffect(context, effect, ageMs)
+  }
+
+  const secondsLeft = Math.ceil(phaseRemainingMs(state) / 1000)
+  switch (state.phase) {
+    case 'practice':
+      drawText(context, 'Practice — catch an egg to start', WORLD_WIDTH / 2, HUD_HEIGHT / 2, 20)
+      break
+    case 'countdown':
+      drawText(context, 'Get ready!', WORLD_WIDTH / 2, HUD_HEIGHT / 2, 20)
+      drawText(context, String(secondsLeft), WORLD_WIDTH / 2, GROUND_Y / 2, 96)
+      break
+    case 'play':
+      drawHud(context, state)
+      break
+    case 'paused':
+      drawHud(context, state)
+      drawPanel(context, [['Raise one hand to continue', 24], [`Resetting in ${secondsLeft}`, 18]])
+      break
+    case 'resuming':
+      drawHud(context, state)
+      drawText(context, String(secondsLeft), WORLD_WIDTH / 2, GROUND_Y / 2, 96)
+      break
+    case 'results':
+      drawHud(context, state)
+      drawPanel(context, [
+        ["Time's up!", 28],
+        [`Final score ${scoreOf(state)}`, 24],
+        [`Eggs caught ${state.catches}`, 24],
+        [`Next round in ${secondsLeft}`, 18],
+      ])
+      break
   }
 
   context.restore()

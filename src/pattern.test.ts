@@ -24,4 +24,16 @@ describe('drop pattern', () => {
       expect(drop.unitX).toBeLessThanOrEqual(1)
     }
   })
+
+  it('starts near center, widens moves and shortens gaps within one round', () => {
+    const drops = DEFAULT_PATTERN.drops
+    const gaps = drops.slice(1).map((drop, index) => drop.atMs - drops[index]!.atMs)
+    const moves = drops.slice(1).map((drop, index) => Math.abs(drop.unitX - drops[index]!.unitX))
+
+    expect(Math.abs(drops[0]!.unitX - 0.5)).toBeLessThan(0.1)
+    expect(drops.at(-1)!.atMs).toBeLessThan(60_000)
+    expect(gaps.every((gap, index) => gap > 0 && (index === 0 || gap <= gaps[index - 1]!))).toBe(true)
+    expect(moves.at(-1)!).toBeGreaterThan(moves[0]!)
+    expect(gaps.at(-1)!).toBeLessThan(gaps[0]!)
+  })
 })

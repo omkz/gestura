@@ -1,4 +1,11 @@
-import { DEFAULT_PATTERN, dropAt, type DropPattern } from './pattern'
+import {
+  DEFAULT_PATTERN,
+  DEFAULT_PRACTICE,
+  dropAt,
+  practiceUnitX,
+  type DropPattern,
+  type PracticeSettings,
+} from './pattern'
 
 export const WORLD_WIDTH = 640
 export const WORLD_HEIGHT = 480
@@ -11,7 +18,15 @@ export const EGG_RADIUS = 12
 export const BREAK_Y = GROUND_Y
 export const EFFECT_DURATION_MS = 700
 
+export const PLAY_DURATION_MS = 60_000
+export const COUNTDOWN_MS = 3_000
+export const RESUME_COUNTDOWN_MS = 2_000
+export const PAUSE_RESET_MS = 10_000
+export const RESULTS_MS = 5_000
+export const POINTS_PER_CATCH = 10
+
 export type TrackingStatus = 'searching' | 'tracking' | 'lost'
+export type GamePhase = 'ready' | 'practice' | 'countdown' | 'play' | 'paused' | 'resuming' | 'results'
 
 export interface Egg {
   id: number
@@ -26,17 +41,25 @@ export interface GameEffect {
   y: number
   atMs: number
   basketCenterX: number
+  points: number
 }
 
 export interface GameState {
+  phase: GamePhase
+  phaseStartedAt: number | null
   basketCenterX: number
   trackingStatus: TrackingStatus
   acquisitionStartedAt: number | null
   lastSampleAt: number | null
   lastUpdateAt: number | null
   playClockMs: number
+  effectClockMs: number
   nextDropIndex: number
+  practiceDrops: number
+  nextPracticeAt: number
+  catches: number
   pattern: DropPattern
+  practice: PracticeSettings
   eggs: Egg[]
   effects: GameEffect[]
 }
@@ -45,30 +68,48 @@ const ACQUISITION_MS = 300
 const TRACKING_LOSS_MS = 250
 const MAX_SIMULATION_STEP_MS = 100
 
+type TrackingUpdate = Pick<GameState, 'basketCenterX' | 'trackingStatus' | 'acquisitionStartedAt' | 'lastSampleAt'>
+
+interface EggStep {
+  eggs: Egg[]
+  effects: GameEffect[]
+  caught: number
+  lastBreakAt: number | null
+}
+
 export function basketCenterFromUnit(unitX: number): number {
   const unit = Math.min(1, Math.max(0, unitX))
   const halfBasket = BASKET_WIDTH / 2
   return halfBasket + unit * (WORLD_WIDTH - BASKET_WIDTH)
 }
 
-export function createGame(pattern: DropPattern = DEFAULT_PATTERN): GameState {
+export function createGame(
+  pattern: DropPattern = DEFAULT_PATTERN,
+  practice: PracticeSettings = DEFAULT_PRACTICE,
+): GameState {
   return {
+    phase: 'ready',
+    phaseStartedAt: null,
     basketCenterX: WORLD_WIDTH / 2,
     trackingStatus: 'searching',
     acquisitionStartedAt: null,
     lastSampleAt: null,
     lastUpdateAt: null,
     playClockMs: 0,
+    effectClockMs: 0,
     nextDropIndex: 0,
+    practiceDrops: 0,
+    nextPracticeAt: practice.firstDelayMs,
+    catches: 0,
     pattern,
+    practice,
     eggs: [],
     effects: [],
   }
 }
 
-export function updateGame(state: GameState, sample: number | null, nowMs: number): GameState {
+function updateTracking(state: GameState, sample: number | null, nowMs: number): TrackingUpdate {
   let { basketCenterX, trackingStatus, acquisitionStartedAt, lastSampleAt } = state
-  const wasTracking = trackingStatus === 'tracking'
 
   if (sample !== null && Number.isFinite(sample)) {
     if (lastSampleAt === null || nowMs - lastSampleAt >= TRACKING_LOSS_MS) {
@@ -96,79 +137,267 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
     lastSampleAt = null
   }
 
-  const isTracking = trackingStatus === 'tracking'
-  const shouldAdvance = wasTracking && isTracking
-  const elapsedMs = shouldAdvance && state.lastUpdateAt !== null
-    ? Math.max(0, Math.min(MAX_SIMULATION_STEP_MS, nowMs - state.lastUpdateAt))
-    : 0
-  const previousClock = state.playClockMs
-  const playClockMs = previousClock + elapsedMs
-  let nextDropIndex = state.nextDropIndex
-  let eggs = state.eggs.slice()
-  let effects = state.effects.slice()
+  return { basketCenterX, trackingStatus, acquisitionStartedAt, lastSampleAt }
+}
 
-  if (shouldAdvance) {
-    while (dropAt(state.pattern, nextDropIndex).spawnAt <= playClockMs) {
-      const drop = dropAt(state.pattern, nextDropIndex)
-      eggs.push({
-        id: nextDropIndex,
-        x: basketCenterFromUnit(drop.unitX),
-        spawnAt: drop.spawnAt,
-        fallMs: drop.fallMs,
-      })
-      nextDropIndex += 1
-    }
+function rimCrossingTime(egg: Egg): number {
+  return egg.spawnAt + egg.fallMs * (BASKET_RIM_Y - EGG_SPAWN_Y) / (BREAK_Y - EGG_SPAWN_Y)
+}
 
-    const remainingEggs: Egg[] = []
-    for (const egg of eggs) {
-      const rimCrossingAt = egg.spawnAt + egg.fallMs * (BASKET_RIM_Y - EGG_SPAWN_Y) / (BREAK_Y - EGG_SPAWN_Y)
-      const crossingStart = Math.max(previousClock, egg.spawnAt)
-      const crossedRim = rimCrossingAt > crossingStart && rimCrossingAt <= playClockMs
+function stepEggs(
+  eggs: readonly Egg[],
+  fromClock: number,
+  toClock: number,
+  fromBasketX: number,
+  toBasketX: number,
+  effectClockAtFrom: number,
+  points: number,
+  catchBefore: number,
+): EggStep {
+  const elapsedMs = toClock - fromClock
+  const remaining: Egg[] = []
+  const effects: GameEffect[] = []
+  let caught = 0
+  let lastBreakAt: number | null = null
 
-      if (crossedRim) {
-        const crossingProgress = elapsedMs > 0 ? (rimCrossingAt - previousClock) / elapsedMs : 0
-        const crossingBasketX = state.basketCenterX + (basketCenterX - state.basketCenterX) * crossingProgress
-        if (Math.abs(egg.x - crossingBasketX) <= BASKET_OPENING_HALF_WIDTH) {
-          effects.push({
-            type: 'catch',
-            x: egg.x,
-            y: BASKET_RIM_Y,
-            atMs: rimCrossingAt,
-            basketCenterX: crossingBasketX,
-          })
-          continue
-        }
-      }
+  for (const egg of eggs) {
+    const rimCrossingAt = rimCrossingTime(egg)
+    const crossingStart = Math.max(fromClock, egg.spawnAt)
+    const crossedRim = rimCrossingAt > crossingStart && rimCrossingAt <= toClock && rimCrossingAt < catchBefore
 
-      const groundAt = egg.spawnAt + egg.fallMs
-      if (playClockMs >= groundAt) {
+    if (crossedRim) {
+      const crossingProgress = elapsedMs > 0 ? (rimCrossingAt - fromClock) / elapsedMs : 1
+      const crossingBasketX = fromBasketX + (toBasketX - fromBasketX) * crossingProgress
+      if (Math.abs(egg.x - crossingBasketX) <= BASKET_OPENING_HALF_WIDTH) {
+        caught += 1
         effects.push({
-          type: 'break',
+          type: 'catch',
           x: egg.x,
-          y: BREAK_Y,
-          atMs: groundAt,
-          basketCenterX,
+          y: BASKET_RIM_Y,
+          atMs: effectClockAtFrom + rimCrossingAt - fromClock,
+          basketCenterX: crossingBasketX,
+          points,
         })
-      } else {
-        remainingEggs.push(egg)
+        continue
       }
     }
-    eggs = remainingEggs
-    effects = effects.filter((effect) => playClockMs - effect.atMs < EFFECT_DURATION_MS)
+
+    const groundAt = egg.spawnAt + egg.fallMs
+    if (toClock >= groundAt) {
+      lastBreakAt = Math.max(lastBreakAt ?? groundAt, groundAt)
+      effects.push({
+        type: 'break',
+        x: egg.x,
+        y: BREAK_Y,
+        atMs: effectClockAtFrom + groundAt - fromClock,
+        basketCenterX: toBasketX,
+        points: 0,
+      })
+    } else {
+      remaining.push(egg)
+    }
+  }
+
+  return { eggs: remaining, effects, caught, lastBreakAt }
+}
+
+function clearRound(state: GameState): GameState {
+  return {
+    ...state,
+    basketCenterX: WORLD_WIDTH / 2,
+    playClockMs: 0,
+    nextDropIndex: 0,
+    practiceDrops: 0,
+    nextPracticeAt: state.practice.firstDelayMs,
+    catches: 0,
+    eggs: [],
+    effects: [],
+  }
+}
+
+function enterReady(state: GameState, nowMs: number): GameState {
+  return { ...clearRound(state), phase: 'ready', phaseStartedAt: nowMs }
+}
+
+function advancePractice(state: GameState, next: GameState, stepMs: number, nowMs: number): GameState {
+  const fromClock = state.playClockMs
+  const toClock = fromClock + stepMs
+  let eggs = state.eggs
+  let practiceDrops = state.practiceDrops
+
+  if (eggs.length === 0 && state.nextPracticeAt <= toClock) {
+    eggs = [{
+      id: practiceDrops,
+      x: basketCenterFromUnit(practiceUnitX(state.practice, practiceDrops)),
+      spawnAt: state.nextPracticeAt,
+      fallMs: state.practice.fallMs,
+    }]
+    practiceDrops += 1
+  }
+
+  const step = stepEggs(
+    eggs,
+    fromClock,
+    toClock,
+    state.basketCenterX,
+    next.basketCenterX,
+    state.effectClockMs,
+    0,
+    Number.POSITIVE_INFINITY,
+  )
+  const effects = [...next.effects, ...step.effects]
+
+  if (step.caught > 0) {
+    return {
+      ...next,
+      phase: 'countdown',
+      phaseStartedAt: nowMs,
+      playClockMs: 0,
+      practiceDrops,
+      eggs: [],
+      effects,
+    }
   }
 
   return {
-    basketCenterX,
-    trackingStatus,
-    acquisitionStartedAt,
-    lastSampleAt,
-    lastUpdateAt: nowMs,
-    playClockMs,
-    nextDropIndex,
-    pattern: state.pattern,
-    eggs,
+    ...next,
+    playClockMs: toClock,
+    practiceDrops,
+    nextPracticeAt: step.lastBreakAt === null ? state.nextPracticeAt : step.lastBreakAt + state.practice.gapMs,
+    eggs: step.eggs,
     effects,
   }
+}
+
+function advancePlay(state: GameState, next: GameState, stepMs: number, nowMs: number): GameState {
+  const fromClock = state.playClockMs
+  const toClock = fromClock + Math.min(stepMs, PLAY_DURATION_MS - fromClock)
+  const eggs = state.eggs.slice()
+  let nextDropIndex = state.nextDropIndex
+
+  while (dropAt(state.pattern, nextDropIndex).spawnAt <= toClock) {
+    const drop = dropAt(state.pattern, nextDropIndex)
+    eggs.push({
+      id: nextDropIndex,
+      x: basketCenterFromUnit(drop.unitX),
+      spawnAt: drop.spawnAt,
+      fallMs: drop.fallMs,
+    })
+    nextDropIndex += 1
+  }
+
+  const step = stepEggs(
+    eggs,
+    fromClock,
+    toClock,
+    state.basketCenterX,
+    next.basketCenterX,
+    state.effectClockMs,
+    POINTS_PER_CATCH,
+    PLAY_DURATION_MS,
+  )
+  const advanced: GameState = {
+    ...next,
+    playClockMs: toClock,
+    nextDropIndex,
+    catches: state.catches + step.caught,
+    eggs: step.eggs,
+    effects: [...next.effects, ...step.effects],
+  }
+
+  if (toClock >= PLAY_DURATION_MS) {
+    return { ...advanced, phase: 'results', phaseStartedAt: nowMs, eggs: [] }
+  }
+  return advanced
+}
+
+export function updateGame(state: GameState, sample: number | null, nowMs: number): GameState {
+  const tracking = updateTracking(state, sample, nowMs)
+  const wasTracking = state.trackingStatus === 'tracking'
+  const isTracking = tracking.trackingStatus === 'tracking'
+  const stepMs = state.lastUpdateAt === null
+    ? 0
+    : Math.max(0, Math.min(MAX_SIMULATION_STEP_MS, nowMs - state.lastUpdateAt))
+  const effectClockMs = state.effectClockMs + stepMs
+  const next: GameState = {
+    ...state,
+    ...tracking,
+    lastUpdateAt: nowMs,
+    effectClockMs,
+    effects: state.effects.filter((effect) => effectClockMs - effect.atMs < EFFECT_DURATION_MS),
+  }
+  const phaseAgeMs = nowMs - (state.phaseStartedAt ?? nowMs)
+
+  switch (state.phase) {
+    case 'ready':
+      if (isTracking) {
+        return { ...clearRound(next), basketCenterX: tracking.basketCenterX, phase: 'practice', phaseStartedAt: nowMs }
+      }
+      return { ...next, basketCenterX: WORLD_WIDTH / 2 }
+
+    case 'practice':
+      if (!isTracking) return enterReady(next, nowMs)
+      return wasTracking ? advancePractice(state, next, stepMs, nowMs) : next
+
+    case 'countdown':
+      if (!isTracking) return enterReady(next, nowMs)
+      if (phaseAgeMs >= COUNTDOWN_MS) {
+        return {
+          ...next,
+          phase: 'play',
+          phaseStartedAt: nowMs,
+          playClockMs: 0,
+          nextDropIndex: 0,
+          catches: 0,
+          eggs: [],
+        }
+      }
+      return next
+
+    case 'play':
+      if (!isTracking) {
+        return { ...next, basketCenterX: state.basketCenterX, phase: 'paused', phaseStartedAt: nowMs }
+      }
+      return wasTracking ? advancePlay(state, next, stepMs, nowMs) : next
+
+    case 'paused': {
+      if (isTracking) return { ...next, phase: 'resuming', phaseStartedAt: nowMs }
+      const sawHand = sample !== null && Number.isFinite(sample)
+      if (!sawHand && phaseAgeMs >= PAUSE_RESET_MS) return enterReady(next, nowMs)
+      return { ...next, basketCenterX: state.basketCenterX, phaseStartedAt: sawHand ? nowMs : state.phaseStartedAt }
+    }
+
+    case 'resuming':
+      if (!isTracking) {
+        return { ...next, basketCenterX: state.basketCenterX, phase: 'paused', phaseStartedAt: nowMs }
+      }
+      if (phaseAgeMs >= RESUME_COUNTDOWN_MS) return { ...next, phase: 'play', phaseStartedAt: nowMs }
+      return next
+
+    case 'results':
+      if (phaseAgeMs >= RESULTS_MS) return resetGame(state)
+      return { ...next, basketCenterX: state.basketCenterX }
+  }
+}
+
+export function scoreOf(state: GameState): number {
+  return state.catches * POINTS_PER_CATCH
+}
+
+export function remainingPlayMs(state: GameState): number {
+  return Math.max(0, PLAY_DURATION_MS - state.playClockMs)
+}
+
+export function phaseRemainingMs(state: GameState): number {
+  const durations: Partial<Record<GamePhase, number>> = {
+    countdown: COUNTDOWN_MS,
+    resuming: RESUME_COUNTDOWN_MS,
+    paused: PAUSE_RESET_MS,
+    results: RESULTS_MS,
+  }
+  const duration = durations[state.phase]
+  if (duration === undefined || state.phaseStartedAt === null || state.lastUpdateAt === null) return 0
+  return Math.max(0, duration - (state.lastUpdateAt - state.phaseStartedAt))
 }
 
 export function eggY(egg: Egg, playClockMs: number): number {
@@ -177,5 +406,5 @@ export function eggY(egg: Egg, playClockMs: number): number {
 }
 
 export function resetGame(state: GameState): GameState {
-  return createGame(state.pattern)
+  return createGame(state.pattern, state.practice)
 }

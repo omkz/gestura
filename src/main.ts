@@ -21,11 +21,15 @@ function showStatus(message: string): void {
 
 function updateTrackingStatus(): void {
   const messages = {
-    searching: 'Raise one hand to begin.',
-    tracking: 'Hand tracked — move side to side.',
-    lost: 'Hand tracking lost — raise one hand.',
+    ready: game.acquisitionStartedAt === null ? 'Raise one hand to begin.' : 'Hand found — hold steady…',
+    practice: 'Practice — catch one egg to start the round.',
+    countdown: 'Get ready…',
+    play: 'Hand tracked — catch the eggs!',
+    paused: 'Raise one hand to continue.',
+    resuming: 'Hand found — resuming…',
+    results: 'Round over.',
   }
-  showStatus(messages[game.trackingStatus])
+  showStatus(messages[game.phase])
 }
 
 function stopSession(): void {

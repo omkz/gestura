@@ -15,14 +15,50 @@ export interface ScheduledDrop {
   fallMs: number
 }
 
+const ROUND_DROP_WINDOW_MS = 58_000
+const OFFSET_SHAPE = [1, 0.55, 0.85, 0.35] as const
+
+function buildRoundDrops(): DropSpec[] {
+  const drops: DropSpec[] = []
+  let atMs = 600
+  let index = 0
+  while (atMs <= ROUND_DROP_WINDOW_MS) {
+    const progress = atMs / ROUND_DROP_WINDOW_MS
+    const side = index % 2 === 0 ? 1 : -1
+    const offset = (0.08 + 0.37 * progress) * OFFSET_SHAPE[index % OFFSET_SHAPE.length]!
+    drops.push({
+      atMs,
+      unitX: Math.round((0.5 + side * offset) * 1_000) / 1_000,
+      fallMs: Math.round(2_000 - 700 * progress),
+    })
+    atMs += Math.round(1_500 - 750 * progress)
+    index += 1
+  }
+  return drops
+}
+
 export const DEFAULT_PATTERN: DropPattern = {
-  cycleMs: 3_000,
-  drops: [
-    { atMs: 0, unitX: 0.52, fallMs: 1_800 },
-    { atMs: 900, unitX: 0.34, fallMs: 1_600 },
-    { atMs: 1_650, unitX: 0.72, fallMs: 1_400 },
-    { atMs: 2_300, unitX: 0.18, fallMs: 1_250 },
-  ],
+  cycleMs: 60_000,
+  drops: buildRoundDrops(),
+}
+
+export interface PracticeSettings {
+  firstDelayMs: number
+  gapMs: number
+  fallMs: number
+  unitXs: readonly number[]
+}
+
+export const DEFAULT_PRACTICE: PracticeSettings = {
+  firstDelayMs: 600,
+  gapMs: 700,
+  fallMs: 2_800,
+  unitXs: [0.5, 0.4, 0.6],
+}
+
+export function practiceUnitX(settings: PracticeSettings, index: number): number {
+  if (settings.unitXs.length === 0) throw new RangeError('Practice settings must contain at least one position.')
+  return settings.unitXs[index % settings.unitXs.length]!
 }
 
 export function dropAt(pattern: DropPattern, index: number): ScheduledDrop {
