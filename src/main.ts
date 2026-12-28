@@ -1,19 +1,18 @@
 import './style.css'
-import { collectSoundEvents, createSoundPlayer, type SoundId } from './audio'
-import { createGame, resetGame, updateGame } from './game'
-import { isThumbsUp } from './gesture'
-import { createHandTracker, type HandTracker, type HandWorkerPort } from './hand'
+import { createSoundPlayer, type SoundId } from './platform/audio'
+import { isThumbsUp } from './platform/gesture'
+import { createHandTracker, type HandTracker, type HandWorkerPort } from './platform/hand'
 import {
   copyTextToClipboard,
   createPerfMonitor,
   formatPerfSnapshot,
   isDebugToggleKey,
   readHeapUsage,
-} from './perf'
-import { classifyHand, drawPreview, isPreviewToggleKey, palmPoint, previewSize, shouldDrawPreview } from './preview'
-import { renderGame } from './render'
-import { computeStageLayout } from './layout'
-import { createPauseClock, focusTrapIndex, isSettingsCloseKey } from './settings'
+} from './platform/perf'
+import { classifyHand, drawPreview, isPreviewToggleKey, palmPoint, previewSize, shouldDrawPreview } from './platform/preview'
+import { computeStageLayout } from './platform/layout'
+import { createPauseClock, focusTrapIndex, isSettingsCloseKey } from './platform/settings'
+import { eggRush } from './games/egg-rush'
 
 const app = document.querySelector<HTMLElement>('#app')!
 const stage = document.querySelector<HTMLElement>('#stage')!
@@ -44,7 +43,8 @@ const soundEvents: SoundId[] = []
 const perfMonitor = createPerfMonitor()
 const pauseClock = createPauseClock()
 const perfCounts = {
-  eggs: 0,
+  objects: 0,
+  objectLabel: eggRush.objectLabel,
   effects: 0,
   audioVoices: 0,
   heapUsedBytes: null as number | null,
@@ -56,7 +56,7 @@ motionPreference.addEventListener('change', (event) => {
   renderOptions.reducedMotion = event.matches
 })
 
-let game = createGame()
+let game = eggRush.create()
 let tracker: HandTracker | null = null
 let cameraStream: MediaStream | null = null
 let sessionAbortController: AbortController | null = null
@@ -160,9 +160,9 @@ async function setFullscreen(enabled: boolean): Promise<void> {
 
 function advanceGame(sample: number | null, nowMs: number, thumbsUp?: boolean): void {
   const previous = game
-  const next = updateGame(game, sample, nowMs, thumbsUp)
+  const next = eggRush.update(game, sample, nowMs, thumbsUp)
   game = next
-  collectSoundEvents(previous, next, soundEvents)
+  eggRush.collectSounds(previous, next, soundEvents)
   try {
     for (const sound of soundEvents) soundPlayer.play(sound)
   } catch (error) {
@@ -178,16 +178,7 @@ function showStatus(message: string): void {
 }
 
 function updateTrackingStatus(): void {
-  const messages = {
-    ready: game.activationStartedAt === null ? 'Thumbs up to start!' : 'Hold your thumbs up…',
-    practice: 'Practice — catch one egg to start the round.',
-    countdown: 'Get ready…',
-    play: 'Hand tracked — catch eggs, avoid bombs!',
-    paused: 'Raise one hand to continue.',
-    resuming: 'Hand found — resuming…',
-    results: 'Round over.',
-  }
-  showStatus(messages[game.phase])
+  showStatus(eggRush.statusText(game))
 }
 
 function stopSession(): void {
@@ -217,8 +208,8 @@ function stopSession(): void {
 function failSession(id: number, message: string): void {
   if (id !== sessionId) return
   stopSession()
-  game = resetGame(game)
-  renderGame(context, game, renderOptions)
+  game = eggRush.reset(game)
+  eggRush.render(context, game, renderOptions)
   showStatus(message)
   retryButton.hidden = false
 }
@@ -288,7 +279,7 @@ function startRenderLoop(id: number): void {
       return
     }
 
-    renderGame(context, game, renderOptions)
+    eggRush.render(context, game, renderOptions)
     updateTrackingStatus()
 
     updatePreviewVisibility()
@@ -308,8 +299,8 @@ function startRenderLoop(id: number): void {
     }
 
     if (debugEnabled) {
-      perfCounts.eggs = game.eggs.length
-      perfCounts.effects = game.effects.length
+      perfCounts.objects = eggRush.countObjects(game)
+      perfCounts.effects = eggRush.countEffects(game)
       perfCounts.audioVoices = soundPlayer.activeVoiceCount
       perfCounts.inferenceMode = tracker.mode === 'worker' ? 'Worker' : 'Main Thread'
       perfCounts.inferenceDelegate = tracker.delegate
@@ -360,7 +351,7 @@ async function startSession(): Promise<void> {
     showStatus('Loading local hand tracker…')
     loadingModel = true
     const loadedTracker = await createHandTracker(
-      () => new Worker(new URL('./hand.worker.ts', import.meta.url), { type: 'module' }) as HandWorkerPort,
+      () => new Worker(new URL('./platform/hand.worker.ts', import.meta.url), { type: 'module' }) as HandWorkerPort,
       abortController.signal,
     )
     loadingModel = false
@@ -370,7 +361,7 @@ async function startSession(): Promise<void> {
     }
 
     tracker = loadedTracker
-    game = resetGame(game)
+    game = eggRush.reset(game)
     startRenderLoop(id)
   } catch (error) {
     if (id !== sessionId) return
@@ -452,7 +443,7 @@ document.addEventListener('fullscreenchange', () => {
 })
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(applyStageLayout).observe(dock)
 
-renderGame(context, game, renderOptions)
+eggRush.render(context, game, renderOptions)
 syncSettings()
 applyStageLayout()
 void startSession()

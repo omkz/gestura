@@ -7,20 +7,32 @@ Companion to [GDD.md](GDD.md). The first build tests whether a player can catch 
 
 Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target desktop Chrome on one laptop. Keep session data in memory. Defer accounts, databases, leaderboards and multiplayer.
 
+### Shared platform
+
 | File under `src/` | Responsibility |
 | --- | --- |
-| `main.ts` | Initialize assets and camera, run one animation loop, handle retry and shutdown. |
-| `hand.ts` | Manage worker/main-thread inference, transferable frame requests, and normalized hand coordinates and landmarks. |
-| `hand.worker.ts` | Load local MediaPipe assets, infer on transferred `ImageBitmap` frames, and transfer compact landmarks off the main thread. |
-| `preview.ts` | Draw the local mirrored camera preview and hand-control feedback without running inference. |
-| `layout.ts` | Fit and position the fixed 4:3 game stage around the viewport and control dock. |
-| `settings.ts` | Exclude settings-overlay time from the monotonic game clock and provide keyboard-focus helpers. |
-| `gesture.ts` | Classify a thumbs-up from existing normalized hand landmarks without additional inference. |
-| `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
-| `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
-| `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
-| `audio.ts` | Collect one-shot sound events and synthesize bounded, optional effects with a reusable Web Audio context. |
-| `perf.ts` | Maintain bounded performance samples and provide read-only debug metrics, separate from gameplay. |
+| `main.ts` | Connect reusable platform services to the selected mini-game, initialize the camera and run one animation loop. |
+| `platform/mini-game.ts` | Define the small game contract used by the platform shell for state, updates, rendering, sound events, status and debug counts. |
+| `platform/hand.ts` | Manage worker/main-thread inference, transferable frame requests, normalized coordinates and landmarks. |
+| `platform/hand.worker.ts` | Load local MediaPipe assets, infer on transferred `ImageBitmap` frames and return compact results. |
+| `platform/preview.ts` | Draw the local mirrored camera preview and hand-control feedback without running inference. |
+| `platform/layout.ts` | Fit and position the fixed 4:3 game stage around the viewport and control dock. |
+| `platform/settings.ts` | Exclude settings-overlay time from the monotonic game clock and provide keyboard-focus helpers. |
+| `platform/gesture.ts` | Classify a thumbs-up from existing normalized hand landmarks without additional inference. |
+| `platform/audio.ts` | Persist mute state and synthesize bounded optional effects with one reusable Web Audio context. |
+| `platform/perf.ts` | Maintain bounded performance samples and expose read-only debug metrics, separate from game logic. |
+
+### Egg Rush
+
+| File under `src/` | Responsibility |
+| --- | --- |
+| `games/egg-rush/index.ts` | Adapt Egg Rush to the mini-game contract and provide its status text and active-object counts. |
+| `games/egg-rush/game.ts` | Advance Egg Rush state, basket, eggs and score from elapsed time and input. No browser dependencies. |
+| `games/egg-rush/pattern.ts` | Generate the seeded drop sequence, object mix and difficulty settings. |
+| `games/egg-rush/render.ts` | Draw Egg Rush state, prompts and feedback; bound particles and respect reduced-motion preferences. |
+| `games/egg-rush/sounds.ts` | Map Egg Rush state changes and effects to one-shot shared sound identifiers. |
+
+The platform imports a mini-game through its adapter and does not depend on Egg Rush state, rendering or sound rules. Shared services remain under `platform/`; game-specific configuration and behavior remain under `games/<game-id>/`.
 
 ## Camera and controls
 
@@ -52,11 +64,11 @@ Use a monotonic clock. On tracking loss during practice or the initial countdown
 
 ## Audio
 
-Synthesize catch, miss, countdown, ticking and round-end effects locally with the Web Audio API; do not load audio assets or music. Reuse one context, start or resume it only from a user gesture, and skip sounds while it is locked or muted rather than replaying queued events. Persist the mute preference locally, cap overlapping sounds, and keep gameplay independent of audio support.
+Synthesize catch, miss, countdown, ticking and round-end effects locally with the Web Audio API; do not load audio assets or music. The platform audio player owns context, mute preference and synthesis; each mini-game maps its own events to shared sound identifiers. Reuse one context, start or resume it only from a user gesture, and skip sounds while it is locked or muted rather than replaying queued events. Cap overlapping sounds and keep gameplay independent of audio support.
 
 ## Performance overlay
 
-Press `D` to show or hide the opt-in debug overlay. It refreshes every 500 ms with render and hand-tracking rates, average and p95 inference/frame times, active object and audio voice counts, JS heap usage where supported, the active inference mode (`Worker` or `Main Thread`), and the selected delegate (`GPU` or `CPU`). Keep samples in bounded rolling buffers and do not couple monitoring to game state transitions.
+Press `D` to show or hide the opt-in debug overlay. It refreshes every 500 ms with render and hand-tracking rates, average and p95 inference/frame times, the active mini-game's object/effect counts and audio voice count, JS heap usage where supported, the active inference mode (`Worker` or `Main Thread`), and the selected delegate (`GPU` or `CPU`). Keep samples in bounded rolling buffers and do not couple monitoring to game state transitions.
 Use the overlay's Copy button to copy the currently displayed metrics; report success briefly and continue live updates.
 
 ## Drops and scoring

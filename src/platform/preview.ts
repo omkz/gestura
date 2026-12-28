@@ -1,5 +1,4 @@
-import { CONTROL_MAX_X, CONTROL_MIN_X } from './hand'
-import { TRACKING_LOSS_MS } from './game'
+import { CONTROL_MAX_X, CONTROL_MIN_X, TRACKING_LOSS_MS } from './hand'
 
 export const PREVIEW_MAX_WIDTH = 200
 export const PREVIEW_MAX_FPS = 15

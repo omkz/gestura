@@ -7,6 +7,7 @@ import {
   type DropPattern,
   type PracticeSettings,
 } from './pattern'
+import { TRACKING_LOSS_MS } from '../../platform/hand'
 
 export const WORLD_WIDTH = 640
 export const WORLD_HEIGHT = 480
@@ -75,7 +76,6 @@ export interface GameState {
 }
 
 const ACQUISITION_MS = 300
-export const TRACKING_LOSS_MS = 250
 const MAX_SIMULATION_STEP_MS = 100
 
 type TrackingUpdate = Pick<GameState, 'basketCenterX' | 'trackingStatus' | 'acquisitionStartedAt' | 'lastSampleAt'>

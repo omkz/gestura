@@ -3,6 +3,7 @@ const PALM_LANDMARKS = [0, 5, 9, 13, 17] as const
 export const CONTROL_MIN_X = 0.2
 export const CONTROL_MAX_X = 0.8
 export const HAND_LANDMARK_COUNT = 21
+export const TRACKING_LOSS_MS = 250
 
 export type HandLandmark = { x: number; y?: number }
 export type HandDelegate = 'GPU' | 'CPU'

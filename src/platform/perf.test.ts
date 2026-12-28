@@ -10,7 +10,8 @@ import {
 } from './perf'
 
 const counts: PerfCounts = {
-  eggs: 2,
+  objects: 2,
+  objectLabel: 'Eggs',
   effects: 1,
   audioVoices: 3,
   heapUsedBytes: 2 * 1024 * 1024,
@@ -67,11 +68,11 @@ describe('performance monitor', () => {
     monitor.recordFrame(510)
     monitor.recordFrame(530)
     monitor.recordInference(6)
-    const second = monitor.report(1_000, { ...counts, eggs: 4 })!
+    const second = monitor.report(1_000, { ...counts, objects: 4 })!
     expect(second).toBe(first)
     expect(second.renderFps).toBe(4)
     expect(second.trackingFps).toBe(2)
-    expect(second.eggs).toBe(4)
+    expect(second.objects).toBe(4)
     expect(second.frameAverageMs).toBe(106)
     expect(second.frameP95Ms).toBe(450)
     expect(second.inferenceAverageMs).toBe(26 / 3)
@@ -102,7 +103,8 @@ describe('performance display helpers', () => {
     const monitor = createPerfMonitor()
     monitor.reset(0)
     const snapshot = monitor.report(500, {
-      eggs: 0,
+      objects: 0,
+      objectLabel: 'Eggs',
       effects: 0,
       audioVoices: 0,
       heapUsedBytes: null,
@@ -115,6 +117,7 @@ describe('performance display helpers', () => {
     expect(text).toContain('Inference mode: n/a')
     expect(text).toContain('Inference delegate: n/a')
     expect(text).toContain('JS heap: n/a')
+    expect(text).toContain('Eggs: 0  Effects: 0  Audio voices: 0')
 
     expect(formatPerfSnapshot({ ...snapshot, inferenceMode: 'Worker' })).toContain('Inference mode: Worker')
     expect(formatPerfSnapshot({ ...snapshot, inferenceMode: 'Main Thread' })).toContain('Inference mode: Main Thread')

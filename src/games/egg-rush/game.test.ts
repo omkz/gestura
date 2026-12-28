@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createPauseClock } from '../../platform/settings'
 import {
   BASKET_OPENING_HALF_WIDTH,
   BASKET_WIDTH,
@@ -76,6 +77,33 @@ describe('basketCenterFromUnit', () => {
 
   it('centers the basket for a midpoint input', () => {
     expect(basketCenterFromUnit(0.5)).toBe(320)
+  })
+})
+
+describe('settings pause integration', () => {
+  it('freezes game timers over a long settings pause without losing tracking', () => {
+    const clock = createPauseClock()
+    let game: GameState = {
+      ...createGame(),
+      phase: 'play',
+      phaseStartedAt: 0,
+      trackingStatus: 'tracking',
+      lastSampleAt: 0,
+      lastUpdateAt: 0,
+    }
+    game = updateGame(game, 0.5, clock.now(0))
+    game = updateGame(game, 0.5, clock.now(50))
+
+    const timeBeforePause = game.playClockMs
+    const remainingBeforePause = remainingPlayMs(game)
+    clock.pause(50)
+    expect(clock.now(30_050)).toBe(50)
+    clock.resume(30_050)
+    game = updateGame(game, 0.5, clock.now(30_100))
+
+    expect(game.trackingStatus).toBe('tracking')
+    expect(game.playClockMs - timeBeforePause).toBeLessThanOrEqual(50)
+    expect(remainingPlayMs(game)).toBe(remainingBeforePause - (game.playClockMs - timeBeforePause))
   })
 })
 

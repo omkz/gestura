@@ -7,7 +7,8 @@ export interface RollingSamples {
 }
 
 export interface PerfCounts {
-  eggs: number
+  objects: number
+  objectLabel: string
   effects: number
   audioVoices: number
   heapUsedBytes: number | null
@@ -104,7 +105,8 @@ export function createPerfMonitor(options: PerfMonitorOptions = {}): PerfMonitor
     inferenceP95Ms: Number.NaN,
     frameAverageMs: Number.NaN,
     frameP95Ms: Number.NaN,
-    eggs: 0,
+    objects: 0,
+    objectLabel: 'Objects',
     effects: 0,
     audioVoices: 0,
     heapUsedBytes: null,
@@ -146,7 +148,8 @@ export function createPerfMonitor(options: PerfMonitorOptions = {}): PerfMonitor
       snapshot.inferenceP95Ms = inferenceSamples.percentile(0.95)
       snapshot.frameAverageMs = frameSamples.mean()
       snapshot.frameP95Ms = frameSamples.percentile(0.95)
-      snapshot.eggs = counts.eggs
+      snapshot.objects = counts.objects
+      snapshot.objectLabel = counts.objectLabel
       snapshot.effects = counts.effects
       snapshot.audioVoices = counts.audioVoices
       snapshot.heapUsedBytes = counts.heapUsedBytes
@@ -182,7 +185,7 @@ export function formatPerfSnapshot(snapshot: PerfSnapshot): string {
     `Hand tracking FPS: ${formatValue(snapshot.trackingFps)}`,
     `MediaPipe inference: avg ${formatValue(snapshot.inferenceAverageMs)} ms / p95 ${formatValue(snapshot.inferenceP95Ms)} ms`,
     `Frame time: avg ${formatValue(snapshot.frameAverageMs)} ms / p95 ${formatValue(snapshot.frameP95Ms)} ms`,
-    `Eggs: ${snapshot.eggs}  Effects: ${snapshot.effects}  Audio voices: ${snapshot.audioVoices}`,
+    `${snapshot.objectLabel}: ${snapshot.objects}  Effects: ${snapshot.effects}  Audio voices: ${snapshot.audioVoices}`,
     `Inference mode: ${snapshot.inferenceMode ?? 'n/a'}`,
     `Inference delegate: ${snapshot.inferenceDelegate ?? 'n/a'}`,
     `JS heap: ${heap}`,
