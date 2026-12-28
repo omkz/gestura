@@ -11,15 +11,20 @@ import {
 } from './perf'
 import { classifyHand, drawPreview, isPreviewToggleKey, palmPoint, previewSize, shouldDrawPreview } from './preview'
 import { renderGame } from './render'
+import { computeStageLayout } from './layout'
 
+const app = document.querySelector<HTMLElement>('#app')!
+const stage = document.querySelector<HTMLElement>('#stage')!
 const canvas = document.querySelector<HTMLCanvasElement>('#playfield')!
 const context = canvas.getContext('2d')!
+const dock = document.querySelector<HTMLElement>('#dock')!
 const previewCanvas = document.querySelector<HTMLCanvasElement>('#camera-preview')!
 const previewContext = previewCanvas.getContext('2d')!
 const video = document.querySelector<HTMLVideoElement>('#camera-video')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const retryButton = document.querySelector<HTMLButtonElement>('#retry')!
 const soundToggle = document.querySelector<HTMLButtonElement>('#sound-toggle')!
+const fullscreenToggle = document.querySelector<HTMLButtonElement>('#fullscreen-toggle')!
 const debugOverlay = document.querySelector<HTMLDivElement>('#debug-overlay')!
 const debugCopy = document.querySelector<HTMLButtonElement>('#debug-copy')!
 const debugMetrics = document.querySelector<HTMLPreElement>('#debug-metrics')!
@@ -51,6 +56,23 @@ let debugEnabled = false
 let previewEnabled = true
 let copyFeedbackTimeout: number | null = null
 
+function applyStageLayout(): void {
+  const layout = computeStageLayout(app.clientWidth, app.clientHeight, dock.offsetWidth, dock.offsetHeight)
+  stage.style.left = `${layout.x}px`
+  stage.style.top = `${layout.y}px`
+  stage.style.width = `${layout.width}px`
+  stage.style.height = `${layout.height}px`
+}
+
+function updateFullscreenToggle(): void {
+  const supported = typeof app.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'
+  fullscreenToggle.hidden = !supported
+  const isFullscreen = document.fullscreenElement === app
+  fullscreenToggle.textContent = isFullscreen ? 'Exit full' : 'Fullscreen'
+  fullscreenToggle.setAttribute('aria-label', isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen')
+  fullscreenToggle.setAttribute('aria-pressed', String(isFullscreen))
+}
+
 function updatePreviewVisibility(): void {
   previewCanvas.hidden = !previewEnabled || cameraStream === null || video.videoWidth === 0 || video.videoHeight === 0
 }
@@ -59,16 +81,16 @@ function updateSoundToggle(): void {
   soundToggle.disabled = !soundPlayer.available
   soundToggle.setAttribute('aria-pressed', String(!soundPlayer.muted))
   if (!soundPlayer.available) {
-    soundToggle.textContent = 'Sound unavailable'
-    soundToggle.setAttribute('aria-label', 'Sound unavailable')
+    soundToggle.textContent = 'No audio'
+    soundToggle.setAttribute('aria-label', 'Game audio unavailable')
   } else if (soundPlayer.muted) {
-    soundToggle.textContent = 'Sound: Off'
+    soundToggle.textContent = 'Sound off'
     soundToggle.setAttribute('aria-label', 'Unmute game sounds')
   } else if (!soundPlayer.unlocked) {
     soundToggle.textContent = 'Enable sound'
     soundToggle.setAttribute('aria-label', 'Enable game sounds')
   } else {
-    soundToggle.textContent = 'Sound: On'
+    soundToggle.textContent = 'Sound on'
     soundToggle.setAttribute('aria-label', 'Mute game sounds')
   }
 }
@@ -107,6 +129,7 @@ function updateTrackingStatus(): void {
 
 function stopSession(): void {
   sessionId += 1
+  document.body.classList.remove('playing')
   sessionAbortController?.abort()
   sessionAbortController = null
   if (animationFrame !== null) cancelAnimationFrame(animationFrame)
@@ -125,6 +148,7 @@ function stopSession(): void {
   video.srcObject = null
   previewCanvas.hidden = true
   previewContext.clearRect(0, 0, previewCanvas.width, previewCanvas.height)
+  applyStageLayout()
 }
 
 function failSession(id: number, message: string): void {
@@ -154,6 +178,7 @@ function cameraErrorMessage(error: unknown): string {
 }
 
 function startRenderLoop(id: number): void {
+  document.body.classList.add('playing')
   let lastVideoTime = -1
   let lastInferenceAt = Number.NEGATIVE_INFINITY
   let lastTimestamp = -1
@@ -290,6 +315,15 @@ async function startSession(): Promise<void> {
 }
 
 retryButton.addEventListener('click', () => void startSession())
+fullscreenToggle.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement === app) await document.exitFullscreen()
+    else await app.requestFullscreen()
+  } catch (error) {
+    console.warn('Could not change fullscreen mode.', error)
+    updateFullscreenToggle()
+  }
+})
 debugCopy.addEventListener('click', async () => {
   const copied = await copyTextToClipboard(navigator.clipboard, debugMetrics.textContent ?? '')
   debugCopy.textContent = copied ? 'Copied!' : 'Copy failed'
@@ -331,5 +365,14 @@ window.addEventListener('pagehide', () => {
   soundPlayer.close()
 })
 
+window.addEventListener('resize', applyStageLayout)
+document.addEventListener('fullscreenchange', () => {
+  updateFullscreenToggle()
+  applyStageLayout()
+})
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(applyStageLayout).observe(dock)
+
 renderGame(context, game, renderOptions)
+updateFullscreenToggle()
+applyStageLayout()
 void startSession()

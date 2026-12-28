@@ -8,12 +8,21 @@
   </head>
   <body>
     <main id="app">
-      <h1>Gestura</h1>
-      <p id="status" role="status" aria-live="polite">Starting camera…</p>
-      <canvas id="playfield" width="640" height="480" aria-label="Hand-controlled basket"></canvas>
-      <canvas id="camera-preview" width="200" height="150" aria-label="Mirrored webcam preview" hidden></canvas>
-      <button id="retry" type="button" hidden>Retry camera</button>
-      <button id="sound-toggle" type="button" aria-pressed="true" aria-label="Enable game sounds">Enable sound</button>
+      <h1 class="visually-hidden">Gestura</h1>
+      <section id="stage" aria-label="Egg Rush game">
+        <canvas id="playfield" width="640" height="480" aria-label="Hand-controlled basket"></canvas>
+        <div id="notice">
+          <p id="status" role="status" aria-live="polite">Starting camera…</p>
+          <button id="retry" type="button" hidden>Retry camera</button>
+        </div>
+      </section>
+      <aside id="dock" aria-label="Game controls and camera preview">
+        <div id="controls">
+          <button id="sound-toggle" type="button" aria-pressed="true" aria-label="Enable game sounds">Enable sound</button>
+          <button id="fullscreen-toggle" type="button" aria-pressed="false" aria-label="Enter fullscreen">Fullscreen</button>
+        </div>
+        <canvas id="camera-preview" width="200" height="150" aria-label="Mirrored webcam preview" hidden></canvas>
+      </aside>
       <div id="debug-overlay" hidden>
         <button id="debug-copy" type="button">Copy</button>
         <pre id="debug-metrics">Collecting performance metrics…</pre>
