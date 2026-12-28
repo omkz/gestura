@@ -11,7 +11,7 @@ Gestura is a collection of short motion games for visitors at a Cloud9 booth. A 
 
 | Moment | What the player sees and does |
 | --- | --- |
-| Ready | A looping animation shows a hand moving a basket under a falling egg. Raise either hand to take control. |
+| Ready | A thumbs-up illustration invites the player to hold a thumbs-up with either hand for 0.5 seconds. A circular indicator shows activation progress. |
 | Practice | Slow normal eggs fall one at a time. Catch one to start a three-second countdown. Practice earns no points. |
 | Play | Move the basket along the bottom of the screen. After the first ten seconds, golden eggs and bombs join normal eggs. Watch the score and time remaining above the play area. |
 | Finish | At zero, stop scoring and show the final score and number of eggs caught. After five seconds, return to Ready with a fresh round. |

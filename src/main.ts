@@ -1,6 +1,7 @@
 import './style.css'
 import { collectSoundEvents, createSoundPlayer, type SoundId } from './audio'
 import { createGame, resetGame, updateGame } from './game'
+import { isThumbsUp } from './gesture'
 import { createHandTracker, type HandTracker, type HandWorkerPort } from './hand'
 import {
   copyTextToClipboard,
@@ -157,9 +158,9 @@ async function setFullscreen(enabled: boolean): Promise<void> {
   syncSettings()
 }
 
-function advanceGame(sample: number | null, nowMs: number): void {
+function advanceGame(sample: number | null, nowMs: number, thumbsUp?: boolean): void {
   const previous = game
-  const next = updateGame(game, sample, nowMs)
+  const next = updateGame(game, sample, nowMs, thumbsUp)
   game = next
   collectSoundEvents(previous, next, soundEvents)
   try {
@@ -178,7 +179,7 @@ function showStatus(message: string): void {
 
 function updateTrackingStatus(): void {
   const messages = {
-    ready: game.acquisitionStartedAt === null ? 'Raise one hand to begin.' : 'Hand found — hold steady…',
+    ready: game.activationStartedAt === null ? 'Thumbs up to start!' : 'Hold your thumbs up…',
     practice: 'Practice — catch one egg to start the round.',
     countdown: 'Get ready…',
     play: 'Hand tracked — catch eggs, avoid bombs!',
@@ -260,7 +261,13 @@ function startRenderLoop(id: number): void {
         latestLandmarks = result.landmarks
         latestLandmarkAt = nowMs
       }
-      if (!settingsOpen) advanceGame(result?.x ?? null, pauseClock.now(nowMs))
+      if (!settingsOpen) {
+        advanceGame(
+          result?.x ?? null,
+          pauseClock.now(nowMs),
+          result === null ? undefined : isThumbsUp(result.landmarks),
+        )
+      }
 
       if (
         !tracker.busy &&

@@ -15,6 +15,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | `preview.ts` | Draw the local mirrored camera preview and hand-control feedback without running inference. |
 | `layout.ts` | Fit and position the fixed 4:3 game stage around the viewport and control dock. |
 | `settings.ts` | Exclude settings-overlay time from the monotonic game clock and provide keyboard-focus helpers. |
+| `gesture.ts` | Classify a thumbs-up from existing normalized hand landmarks without additional inference. |
 | `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
 | `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
 | `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
@@ -26,7 +27,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 1. Request video only. Use a hidden video element and process frames locally. Never record, upload or persist frames. Show a retry action if permission is denied, the camera disconnects or model loading fails.
 2. Configure Hand Landmarker with `runningMode: "VIDEO"` and `numHands: 1`. Run inference in a Vite module worker and transfer fresh frames as `ImageBitmap`s; allow only one request in flight and skip frames while busy. Keep inference capped at 20 Hz with increasing timestamps while Canvas rendering and gameplay continue on the main thread. Measure inference duration in the worker and return it with normalized hand coordinates and compact landmark coordinates. Resolve the module WASM loader and binary through Vite `?url` asset imports so worker assets remain local and work in development and production. Prefer the GPU delegate when an `OffscreenCanvas` WebGL2 probe succeeds, retry with CPU inside the worker if GPU initialization fails, and use main-thread CPU inference if worker initialization fails. Report the active inference mode and selected delegate in the debug overlay, and terminate workers on shutdown or camera restart.
 3. Average the raw x coordinates of the wrist and four knuckles (0, 5, 9, 13, 17). Mirror once using `u = clamp((0.8 - x) / 0.6, 0, 1)`. Map 0–1 between the basket's leftmost and rightmost legal centers. Keep the basket fully visible.
-4. Start practice after 300 ms of continuous detection. Treat 250 ms without a valid sample as tracking loss. Clear old samples on reset.
+4. Require a thumbs-up gesture from either hand, with the thumb extended upward and the other four fingers folded, for 500 ms before starting practice. Use the existing landmarks; reset progress when a fresh sample no longer matches or tracking is lost. After activation, map the hand to the basket normally without requiring the gesture. Start tracking after 300 ms of continuous detection, treat 250 ms without a valid sample as tracking loss, and clear old samples on reset.
 5. Show a mirrored webcam preview no wider than 200 px in the lower-right dock. Draw the existing hand landmarks, a highlighted palm control point, and boundaries for the 20%–80% control range; color feedback green inside, yellow outside and red after tracking loss. Toggle it with `V`, cap preview drawing at 15 FPS, and reuse the camera stream and inference results without recording or uploading frames. Hiding the preview must not stop inference.
 
 ## Responsive layout
@@ -41,7 +42,7 @@ Open the compact settings panel from the gear. Sound reflects the persisted mute
 
 | State | Behavior and transition |
 | --- | --- |
-| Ready | Center the basket, clear the round and loop the control demo. |
+| Ready | Clear the round and show a centered thumbs-up illustration, “Thumbs up to start!” and “Hold for 0.5 seconds” with a circular progress indicator. Start practice only after the gesture is held continuously for 500 ms; losing the gesture resets progress. |
 | Practice | Drop one slow normal egg at a time. A catch clears practice eggs and starts a three-second countdown. Award no points. |
 | Play | Start at zero catches. Advance only active play time. At 60 seconds, freeze results before processing further catches. |
 | Tracking lost | Freeze play, including the drop schedule. Show “Raise one hand to continue.” On stable return, allow repositioning during a two-second countdown, then resume. After ten seconds of absence, return to Ready. |
@@ -70,7 +71,7 @@ When an object's center crosses the basket rim from above, interpolate the baske
 
 Bundle the model and matching WASM runtime under `public/`. Pin dependencies and serve the built `dist/` directory on localhost. Use local assets throughout, including module-compatible WASM for the worker. Stop camera tracks, close the detector, and terminate the worker on shutdown.
 
-- **Vitest** — Test seeded repeatability, left/right balance, object rates and unlock timing, reachable drops, object scoring and score floor, practice scoring, fast crossings, misses, pause and resume, the exact cutoff and consecutive resets with simulated time.
+- **Vitest** — Test thumbs-up recognition for both hands and rotation tolerance, reject invalid gestures, and cover interrupted activation holds and exact activation timing. Also test seeded repeatability, left/right balance, object rates and unlock timing, reachable drops, object scoring and score floor, practice scoring, fast crossings, misses, pause and resume, the exact cutoff and consecutive resets with simulated time.
 - **Booth test** — Disconnect Wi-Fi, start the local build with a cold browser cache and complete three rounds. Try both hands separately, seated and standing. Verify camera recovery, reachable drops and a clean handoff.
 
 Build in order. Verify basket control first, then catches, then the full round and offline reset.

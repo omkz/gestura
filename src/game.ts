@@ -24,6 +24,7 @@ export const COUNTDOWN_MS = 3_000
 export const RESUME_COUNTDOWN_MS = 2_000
 export const PAUSE_RESET_MS = 10_000
 export const RESULTS_MS = 5_000
+export const ACTIVATION_HOLD_MS = 500
 export const POINTS_BY_KIND: Readonly<Record<DropKind, number>> = {
   normal: 10,
   golden: 30,
@@ -57,6 +58,7 @@ export interface GameState {
   basketCenterX: number
   trackingStatus: TrackingStatus
   acquisitionStartedAt: number | null
+  activationStartedAt: number | null
   lastSampleAt: number | null
   lastUpdateAt: number | null
   playClockMs: number
@@ -102,6 +104,7 @@ export function createGame(
     basketCenterX: WORLD_WIDTH / 2,
     trackingStatus: 'searching',
     acquisitionStartedAt: null,
+    activationStartedAt: null,
     lastSampleAt: null,
     lastUpdateAt: null,
     playClockMs: 0,
@@ -221,6 +224,7 @@ function clearRound(state: GameState): GameState {
   return {
     ...state,
     basketCenterX: WORLD_WIDTH / 2,
+    activationStartedAt: null,
     playClockMs: 0,
     nextDropIndex: 0,
     practiceDrops: 0,
@@ -338,7 +342,7 @@ function advancePlay(state: GameState, next: GameState, stepMs: number, nowMs: n
   return advanced
 }
 
-export function updateGame(state: GameState, sample: number | null, nowMs: number): GameState {
+export function updateGame(state: GameState, sample: number | null, nowMs: number, thumbsUp?: boolean): GameState {
   const tracking = updateTracking(state, sample, nowMs)
   const wasTracking = state.trackingStatus === 'tracking'
   const isTracking = tracking.trackingStatus === 'tracking'
@@ -359,10 +363,30 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
 
   switch (state.phase) {
     case 'ready':
-      if (isTracking) {
-        return { ...clearRound(next), basketCenterX: tracking.basketCenterX, phase: 'practice', phaseStartedAt: nowMs }
+      {
+        const validSample = sample !== null && Number.isFinite(sample)
+        let activationStartedAt = next.activationStartedAt
+        if (thumbsUp !== undefined) {
+          activationStartedAt = validSample && thumbsUp
+            ? activationStartedAt ?? nowMs
+            : null
+        }
+        if (tracking.lastSampleAt === null) activationStartedAt = null
+        if (
+          isTracking &&
+          activationStartedAt !== null &&
+          nowMs - activationStartedAt >= ACTIVATION_HOLD_MS
+        ) {
+          return {
+            ...clearRound(next),
+            basketCenterX: tracking.basketCenterX,
+            phase: 'practice',
+            phaseStartedAt: nowMs,
+            activationStartedAt: null,
+          }
+        }
+        return { ...next, activationStartedAt, basketCenterX: WORLD_WIDTH / 2 }
       }
-      return { ...next, basketCenterX: WORLD_WIDTH / 2 }
 
     case 'practice':
       if (!isTracking) return enterReady(next, nowMs)
@@ -407,6 +431,11 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
       if (phaseAgeMs >= RESULTS_MS) return resetGame(state)
       return { ...next, basketCenterX: state.basketCenterX }
   }
+}
+
+export function activationProgress(state: GameState): number {
+  if (state.phase !== 'ready' || state.activationStartedAt === null || state.lastUpdateAt === null) return 0
+  return Math.min(1, Math.max(0, (state.lastUpdateAt - state.activationStartedAt) / ACTIVATION_HOLD_MS))
 }
 
 export function scoreOf(state: GameState): number {

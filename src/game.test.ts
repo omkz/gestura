@@ -3,9 +3,11 @@ import {
   BASKET_OPENING_HALF_WIDTH,
   BASKET_WIDTH,
   BREAK_Y,
+  ACTIVATION_HOLD_MS,
   PLAY_DURATION_MS,
   WORLD_WIDTH,
   basketCenterFromUnit,
+  activationProgress,
   createGame,
   eggY,
   remainingPlayMs,
@@ -35,17 +37,17 @@ function oneDrop(fallMs = 100, unitX = 0.5, kind: DropKind = 'normal'): DropPatt
   return { cycleMs: 120_000, drops: [{ atMs: 0, unitX, fallMs, kind }] }
 }
 
-function step(timed: Timed, sample: number | null, untilMs: number, stepMs = 50): Timed {
+function step(timed: Timed, sample: number | null, untilMs: number, stepMs = 50, thumbsUp = sample !== null): Timed {
   let { game, now } = timed
   while (now < untilMs) {
     now = Math.min(untilMs, now + stepMs)
-    game = updateGame(game, sample, now)
+    game = updateGame(game, sample, now, thumbsUp)
   }
   return { game, now }
 }
 
 function playFrom(game: GameState, now = 0): Timed {
-  let timed: Timed = { game: updateGame(game, 0.5, now), now }
+  let timed: Timed = { game: updateGame(game, 0.5, now, true), now }
   for (let guard = 0; timed.game.phase !== 'play'; guard += 1) {
     if (guard > 200) throw new Error(`Did not reach play; stuck in ${timed.game.phase}.`)
     timed = step(timed, 0.5, timed.now + 50)
@@ -54,7 +56,7 @@ function playFrom(game: GameState, now = 0): Timed {
 }
 
 function begin(game: GameState): Timed {
-  return { game: updateGame(game, 0.5, 0), now: 0 }
+  return { game: updateGame(game, 0.5, 0, true), now: 0 }
 }
 
 function startPlay(pattern: DropPattern): Timed {
@@ -90,8 +92,8 @@ describe('tracking state', () => {
     expect(game.phase).toBe('ready')
     game = updateGame(game, 0.75, 300)
     expect(game.trackingStatus).toBe('tracking')
-    expect(game.phase).toBe('practice')
-    expect(game.basketCenterX).toBe(basketCenterFromUnit(0.75))
+    expect(game.phase).toBe('ready')
+    expect(game.basketCenterX).toBe(WORLD_WIDTH / 2)
   })
 
   it('marks tracking lost after 250 ms without a sample', () => {
@@ -115,7 +117,7 @@ describe('tracking state', () => {
     expect(game.trackingStatus).toBe('searching')
     game = updateGame(game, 0.75, 850)
     expect(game.trackingStatus).toBe('tracking')
-    expect(game.basketCenterX).toBe(basketCenterFromUnit(0.75))
+    expect(game.basketCenterX).toBe(WORLD_WIDTH / 2)
   })
 
   it('resets tracking and recent samples', () => {
@@ -128,6 +130,76 @@ describe('tracking state', () => {
     expect(game.basketCenterX).toBe(320)
     expect(game.pattern).toEqual(createGame().pattern)
     expect(updateGame(game, null, 1000).trackingStatus).toBe('searching')
+  })
+})
+
+describe('thumbs-up activation', () => {
+  it('requires a continuous 500 ms hold after a valid sample', () => {
+    let timed = begin(createGame())
+    timed = step(timed, 0.5, ACTIVATION_HOLD_MS - 1)
+    expect(timed.game.phase).toBe('ready')
+    expect(activationProgress(timed.game)).toBeLessThan(1)
+
+    timed = step(timed, 0.5, ACTIVATION_HOLD_MS)
+    expect(timed.game.phase).toBe('practice')
+    expect(timed.game.activationStartedAt).toBeNull()
+  })
+
+  it('resets progress when the gesture is interrupted', () => {
+    let timed = begin(createGame())
+    timed = step(timed, 0.5, 200)
+    expect(activationProgress(timed.game)).toBe(0.4)
+
+    timed = step(timed, 0.5, 250, 50, false)
+    expect(activationProgress(timed.game)).toBe(0)
+    timed = step(timed, 0.5, 749)
+    expect(timed.game.phase).toBe('ready')
+    timed = step(timed, 0.5, 800)
+    expect(timed.game.phase).toBe('practice')
+  })
+
+  it('clears activation progress when tracking is lost and requires another hold', () => {
+    let timed = begin(createGame())
+    timed = step(timed, 0.5, 300)
+    for (let now = 350; now <= 550; now += 50) {
+      timed = { game: updateGame(timed.game, null, now), now }
+    }
+    expect(timed.game.trackingStatus).toBe('lost')
+    expect(activationProgress(timed.game)).toBe(0)
+
+    timed = step(timed, 0.5, 850)
+    expect(timed.game.phase).toBe('ready')
+    timed = step(timed, 0.5, 1_100)
+    expect(timed.game.phase).toBe('practice')
+  })
+
+  it('does not activate without a thumbs-up gesture', () => {
+    let game = createGame()
+    for (let now = 0; now <= 1_000; now += 50) {
+      game = updateGame(game, 0.5, now, false)
+    }
+    expect(game.phase).toBe('ready')
+    expect(activationProgress(game)).toBe(0)
+  })
+
+  it('keeps the hold through frames without a new inference result', () => {
+    let game = updateGame(createGame(), 0.5, 0, true)
+    game = updateGame(game, 0.5, 300, true)
+    game = updateGame(game, null, 350)
+
+    expect(game.phase).toBe('ready')
+    expect(activationProgress(game)).toBe(0.7)
+  })
+
+  it('does not require the gesture again during practice or play', () => {
+    let timed = begin(createGame(oneDrop(), FAST_PRACTICE))
+    timed = step(timed, 0.5, ACTIVATION_HOLD_MS)
+    timed = step(timed, 0.5, 550, 50, false)
+    timed = step(timed, 0.5, 600, 50, false)
+    expect(timed.game.phase).toBe('countdown')
+
+    timed = step(timed, 0.5, 3_600, 50, false)
+    expect(timed.game.phase).toBe('play')
   })
 })
 
@@ -254,7 +326,7 @@ describe('falling eggs', () => {
 describe('round flow', () => {
   it('practices one egg at a time and awards no points for the practice catch', () => {
     let timed = begin(createGame(oneDrop(), { ...FAST_PRACTICE, unitXs: [1, 0.5] }))
-    timed = step(timed, 0.5, 300)
+    timed = step(timed, 0.5, ACTIVATION_HOLD_MS)
     expect(timed.game.phase).toBe('practice')
 
     let maxEggs = 0
@@ -276,7 +348,9 @@ describe('round flow', () => {
 
   it('starts play with zero catches after a three-second countdown', () => {
     let timed = begin(createGame(oneDrop(), FAST_PRACTICE))
-    timed = step(timed, 0.5, 400)
+    timed = step(timed, 0.5, ACTIVATION_HOLD_MS)
+    expect(timed.game.phase).toBe('practice')
+    timed = step(timed, 0.5, 600)
     expect(timed.game.phase).toBe('countdown')
     const countdownStart = timed.now
 
@@ -290,15 +364,16 @@ describe('round flow', () => {
 
   it('returns to Ready when tracking is lost during practice or the countdown', () => {
     let practice = begin(createGame(oneDrop(), FAST_PRACTICE))
-    practice = step(practice, 0.5, 300)
-    practice = step(practice, null, 550)
+    practice = step(practice, 0.5, ACTIVATION_HOLD_MS)
+    practice = step(practice, null, 750)
     expect(practice.game.phase).toBe('ready')
     expect(practice.game.eggs).toHaveLength(0)
 
     let countdown = begin(createGame(oneDrop(), FAST_PRACTICE))
-    countdown = step(countdown, 0.5, 400)
+    countdown = step(countdown, 0.5, ACTIVATION_HOLD_MS)
+    countdown = step(countdown, 0.5, 600)
     expect(countdown.game.phase).toBe('countdown')
-    countdown = step(countdown, null, 650)
+    countdown = step(countdown, null, 850)
     expect(countdown.game.phase).toBe('ready')
   })
 
@@ -431,6 +506,8 @@ describe('round flow', () => {
       expect(timed.game.trackingStatus).toBe('searching')
       expect(timed.game.basketCenterX).toBe(WORLD_WIDTH / 2)
 
+      timed = step(timed, 0.5, timed.now + ACTIVATION_HOLD_MS, 50, false)
+      expect(timed.game.phase).toBe('ready')
       timed = playFrom(timed.game, timed.now + 50)
       expect(timed.game.catches).toBe(0)
       expect(timed.game.playClockMs).toBe(0)

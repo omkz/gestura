@@ -1,13 +1,11 @@
 import {
-  BASKET_RIM_Y,
   BASKET_WIDTH,
   EFFECT_DURATION_MS,
   EGG_RADIUS,
-  EGG_SPAWN_Y,
   GROUND_Y,
   WORLD_HEIGHT,
   WORLD_WIDTH,
-  basketCenterFromUnit,
+  activationProgress,
   eggY,
   phaseRemainingMs,
   remainingPlayMs,
@@ -17,8 +15,6 @@ import {
 } from './game'
 import type { DropKind } from './pattern'
 
-const DEMO_LOOP_MS = 2_400
-const DEMO_TARGETS = [0.3, 0.7] as const
 const HUD_HEIGHT = 36
 export const GOLDEN_PARTICLES = 8
 export const MAX_PARTICLES = 24
@@ -333,23 +329,56 @@ function drawHud(context: CanvasRenderingContext2D, state: GameState, reducedMot
   context.restore()
 }
 
-function drawReadyDemo(context: CanvasRenderingContext2D, nowMs: number): void {
-  const loop = Math.floor(nowMs / DEMO_LOOP_MS)
-  const t = (nowMs % DEMO_LOOP_MS) / DEMO_LOOP_MS
-  const from = basketCenterFromUnit(DEMO_TARGETS[(loop + 1) % DEMO_TARGETS.length]!)
-  const to = basketCenterFromUnit(DEMO_TARGETS[loop % DEMO_TARGETS.length]!)
-  const move = Math.min(1, t / 0.5)
-  const basketX = from + (to - from) * (move * move * (3 - 2 * move))
-  const fall = Math.min(1, t / 0.75)
+function drawReadyPrompt(context: CanvasRenderingContext2D, progress: number): void {
+  const centerX = WORLD_WIDTH / 2
+  const centerY = 228
+  context.beginPath()
+  context.arc(centerX, centerY, 82, 0, Math.PI * 2)
+  context.strokeStyle = '#d8cbb5'
+  context.lineWidth = 9
+  context.stroke()
+  if (progress > 0) {
+    context.beginPath()
+    context.arc(centerX, centerY, 82, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress)
+    context.strokeStyle = '#d79a35'
+    context.lineWidth = 9
+    context.lineCap = 'round'
+    context.stroke()
+    context.lineCap = 'butt'
+  }
 
-  context.globalAlpha = 0.55
-  if (fall < 1) drawEgg(context, to, EGG_SPAWN_Y + fall * (BASKET_RIM_Y - EGG_SPAWN_Y))
-  drawBasket(context, basketX, fall >= 1 && t < 0.85 ? 4 : 0, fall >= 1 ? '#efbb59' : null)
-  context.globalAlpha = 1
-  context.font = '30px system-ui, sans-serif'
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.fillText('✋', basketX, GROUND_Y + 28)
+  context.beginPath()
+  context.moveTo(295, 247)
+  context.bezierCurveTo(302, 253, 310, 249, 314, 238)
+  context.lineTo(322, 207)
+  context.bezierCurveTo(327, 187, 326, 170, 339, 170)
+  context.bezierCurveTo(351, 170, 353, 182, 349, 201)
+  context.lineTo(344, 225)
+  context.bezierCurveTo(350, 230, 359, 230, 365, 237)
+  context.bezierCurveTo(372, 244, 370, 253, 366, 260)
+  context.bezierCurveTo(372, 268, 369, 277, 364, 283)
+  context.bezierCurveTo(367, 291, 361, 298, 352, 298)
+  context.lineTo(310, 298)
+  context.bezierCurveTo(298, 296, 292, 289, 295, 278)
+  context.bezierCurveTo(286, 270, 287, 259, 295, 252)
+  context.closePath()
+  context.fillStyle = '#f1d8a8'
+  context.strokeStyle = '#8d7964'
+  context.lineWidth = 4
+  context.fill()
+  context.stroke()
+
+  context.beginPath()
+  context.moveTo(300, 270)
+  context.quadraticCurveTo(320, 278, 341, 274)
+  context.moveTo(300, 284)
+  context.quadraticCurveTo(326, 290, 350, 285)
+  context.strokeStyle = '#c99a72'
+  context.lineWidth = 3
+  context.stroke()
+
+  drawText(context, 'Thumbs up to start!', centerX, 344, 26)
+  drawText(context, 'Hold for 0.5 seconds', centerX, 378, 18)
 }
 
 export function renderGame(
@@ -373,8 +402,7 @@ export function renderGame(
   context.stroke()
 
   if (state.phase === 'ready') {
-    drawReadyDemo(context, state.lastUpdateAt ?? 0)
-    drawPanel(context, [['Move your hand to catch the eggs', 24], ['Raise either hand to take control', 20]])
+    drawReadyPrompt(context, activationProgress(state))
     context.restore()
     return
   }
