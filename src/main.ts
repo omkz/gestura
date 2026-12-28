@@ -12,6 +12,7 @@ import {
 import { classifyHand, drawPreview, isPreviewToggleKey, palmPoint, previewSize, shouldDrawPreview } from './preview'
 import { renderGame } from './render'
 import { computeStageLayout } from './layout'
+import { createPauseClock, focusTrapIndex, isSettingsCloseKey } from './settings'
 
 const app = document.querySelector<HTMLElement>('#app')!
 const stage = document.querySelector<HTMLElement>('#stage')!
@@ -23,8 +24,15 @@ const previewContext = previewCanvas.getContext('2d')!
 const video = document.querySelector<HTMLVideoElement>('#camera-video')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const retryButton = document.querySelector<HTMLButtonElement>('#retry')!
-const soundToggle = document.querySelector<HTMLButtonElement>('#sound-toggle')!
-const fullscreenToggle = document.querySelector<HTMLButtonElement>('#fullscreen-toggle')!
+const settingsToggle = document.querySelector<HTMLButtonElement>('#settings-toggle')!
+const settingsPanel = document.querySelector<HTMLElement>('#settings-panel')!
+const settingsClose = document.querySelector<HTMLButtonElement>('#settings-close')!
+const soundSetting = document.querySelector<HTMLInputElement>('#sound-setting')!
+const soundShortcutNote = document.querySelector<HTMLSpanElement>('#sound-shortcut-note')!
+const previewSetting = document.querySelector<HTMLInputElement>('#preview-setting')!
+const fullscreenSettingRow = document.querySelector<HTMLLabelElement>('#fullscreen-setting-row')!
+const fullscreenSetting = document.querySelector<HTMLInputElement>('#fullscreen-setting')!
+const performanceSetting = document.querySelector<HTMLInputElement>('#performance-setting')!
 const debugOverlay = document.querySelector<HTMLDivElement>('#debug-overlay')!
 const debugCopy = document.querySelector<HTMLButtonElement>('#debug-copy')!
 const debugMetrics = document.querySelector<HTMLPreElement>('#debug-metrics')!
@@ -33,6 +41,7 @@ const renderOptions = { reducedMotion: motionPreference.matches }
 const soundPlayer = createSoundPlayer()
 const soundEvents: SoundId[] = []
 const perfMonitor = createPerfMonitor()
+const pauseClock = createPauseClock()
 const perfCounts = {
   eggs: 0,
   effects: 0,
@@ -54,45 +63,98 @@ let sessionId = 0
 let animationFrame: number | null = null
 let debugEnabled = false
 let previewEnabled = true
+let settingsOpen = false
 let copyFeedbackTimeout: number | null = null
 
 function applyStageLayout(): void {
-  const layout = computeStageLayout(app.clientWidth, app.clientHeight, dock.offsetWidth, dock.offsetHeight)
+  const layout = computeStageLayout(
+    app.clientWidth,
+    app.clientHeight,
+    dock.offsetWidth,
+    dock.offsetHeight,
+    12,
+    settingsToggle.offsetWidth,
+    settingsToggle.offsetHeight,
+  )
   stage.style.left = `${layout.x}px`
   stage.style.top = `${layout.y}px`
   stage.style.width = `${layout.width}px`
   stage.style.height = `${layout.height}px`
 }
 
-function updateFullscreenToggle(): void {
-  const supported = typeof app.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'
-  fullscreenToggle.hidden = !supported
-  const isFullscreen = document.fullscreenElement === app
-  fullscreenToggle.textContent = isFullscreen ? 'Exit full' : 'Fullscreen'
-  fullscreenToggle.setAttribute('aria-label', isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen')
-  fullscreenToggle.setAttribute('aria-pressed', String(isFullscreen))
+function syncSettings(): void {
+  const fullscreenSupported = typeof app.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'
+  const fullscreenActive = document.fullscreenElement === app
+
+  settingsToggle.setAttribute('aria-expanded', String(settingsOpen))
+  soundSetting.checked = !soundPlayer.muted
+  soundSetting.disabled = !soundPlayer.available
+  soundShortcutNote.textContent = !soundPlayer.available
+    ? 'Unavailable'
+    : soundPlayer.muted
+      ? 'Muted'
+      : soundPlayer.unlocked
+        ? ''
+        : 'Tap to enable'
+  previewSetting.checked = previewEnabled
+  fullscreenSettingRow.hidden = !fullscreenSupported
+  fullscreenSetting.checked = fullscreenActive
+  performanceSetting.checked = debugEnabled
 }
 
 function updatePreviewVisibility(): void {
   previewCanvas.hidden = !previewEnabled || cameraStream === null || video.videoWidth === 0 || video.videoHeight === 0
 }
 
-function updateSoundToggle(): void {
-  soundToggle.disabled = !soundPlayer.available
-  soundToggle.setAttribute('aria-pressed', String(!soundPlayer.muted))
-  if (!soundPlayer.available) {
-    soundToggle.textContent = 'No audio'
-    soundToggle.setAttribute('aria-label', 'Game audio unavailable')
-  } else if (soundPlayer.muted) {
-    soundToggle.textContent = 'Sound off'
-    soundToggle.setAttribute('aria-label', 'Unmute game sounds')
-  } else if (!soundPlayer.unlocked) {
-    soundToggle.textContent = 'Enable sound'
-    soundToggle.setAttribute('aria-label', 'Enable game sounds')
-  } else {
-    soundToggle.textContent = 'Sound on'
-    soundToggle.setAttribute('aria-label', 'Mute game sounds')
+function setPreviewEnabled(enabled: boolean): void {
+  previewEnabled = enabled
+  updatePreviewVisibility()
+  syncSettings()
+}
+
+function setDebugEnabled(enabled: boolean): void {
+  if (debugEnabled === enabled) return
+  debugEnabled = enabled
+  debugOverlay.hidden = !debugEnabled
+  if (debugEnabled) {
+    perfMonitor.reset(performance.now())
+    debugMetrics.textContent = 'Collecting performance metrics…'
   }
+  syncSettings()
+}
+
+function getSettingsFocusables(): HTMLElement[] {
+  return Array.from(settingsPanel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'))
+    .filter((element) => element.closest('[hidden]') === null)
+}
+
+function openSettings(): void {
+  if (settingsOpen) return
+  settingsOpen = true
+  pauseClock.pause(performance.now())
+  settingsPanel.hidden = false
+  syncSettings()
+  const initialFocus = soundSetting.disabled ? getSettingsFocusables()[0] : soundSetting
+  initialFocus?.focus()
+}
+
+function closeSettings(restoreFocus = true): void {
+  if (!settingsOpen) return
+  settingsOpen = false
+  settingsPanel.hidden = true
+  pauseClock.resume(performance.now())
+  syncSettings()
+  if (restoreFocus) settingsToggle.focus()
+}
+
+async function setFullscreen(enabled: boolean): Promise<void> {
+  try {
+    if (enabled && document.fullscreenElement !== app) await app.requestFullscreen()
+    else if (!enabled && document.fullscreenElement === app) await document.exitFullscreen()
+  } catch (error) {
+    console.warn('Could not change fullscreen mode.', error)
+  }
+  syncSettings()
 }
 
 function advanceGame(sample: number | null, nowMs: number): void {
@@ -107,8 +169,8 @@ function advanceGame(sample: number | null, nowMs: number): void {
   }
 }
 
-soundPlayer.onChange(updateSoundToggle)
-updateSoundToggle()
+soundPlayer.onChange(syncSettings)
+syncSettings()
 
 function showStatus(message: string): void {
   if (status.textContent !== message) status.textContent = message
@@ -197,10 +259,8 @@ function startRenderLoop(id: number): void {
         if (debugEnabled) perfMonitor.recordInference(result.durationMs)
         latestLandmarks = result.landmarks
         latestLandmarkAt = nowMs
-        advanceGame(result.x, nowMs)
-      } else {
-        advanceGame(null, nowMs)
       }
+      if (!settingsOpen) advanceGame(result?.x ?? null, pauseClock.now(nowMs))
 
       if (
         !tracker.busy &&
@@ -315,13 +375,23 @@ async function startSession(): Promise<void> {
 }
 
 retryButton.addEventListener('click', () => void startSession())
-fullscreenToggle.addEventListener('click', async () => {
-  try {
-    if (document.fullscreenElement === app) await document.exitFullscreen()
-    else await app.requestFullscreen()
-  } catch (error) {
-    console.warn('Could not change fullscreen mode.', error)
-    updateFullscreenToggle()
+settingsToggle.addEventListener('click', () => {
+  if (settingsOpen) closeSettings()
+  else openSettings()
+})
+settingsClose.addEventListener('click', () => closeSettings())
+settingsPanel.addEventListener('change', (event) => {
+  const target = event.target
+  if (target === soundSetting) {
+    if (!soundPlayer.available) return
+    soundPlayer.setMuted(!soundSetting.checked)
+    if (soundSetting.checked) void soundPlayer.unlock()
+  } else if (target === previewSetting) {
+    setPreviewEnabled(previewSetting.checked)
+  } else if (target === fullscreenSetting) {
+    void setFullscreen(fullscreenSetting.checked)
+  } else if (target === performanceSetting) {
+    setDebugEnabled(performanceSetting.checked)
   }
 })
 debugCopy.addEventListener('click', async () => {
@@ -335,30 +405,33 @@ debugCopy.addEventListener('click', async () => {
   }, 1_000)
 })
 document.addEventListener('keydown', (event) => {
-  if (!isDebugToggleKey(event)) return
-  debugEnabled = !debugEnabled
-  debugOverlay.hidden = !debugEnabled
-  if (debugEnabled) {
-    perfMonitor.reset(performance.now())
-    debugMetrics.textContent = 'Collecting performance metrics…'
+  if (settingsOpen && isSettingsCloseKey(event)) {
+    event.preventDefault()
+    closeSettings()
+    return
   }
-})
-document.addEventListener('keydown', (event) => {
-  if (!isPreviewToggleKey(event)) return
-  previewEnabled = !previewEnabled
-  updatePreviewVisibility()
-})
-soundToggle.addEventListener('click', () => {
-  if (!soundPlayer.available) return
-  if (soundPlayer.muted) soundPlayer.setMuted(false)
-  else if (soundPlayer.unlocked) soundPlayer.setMuted(true)
-  void soundPlayer.unlock()
+
+  if (settingsOpen && event.key === 'Tab') {
+    const focusables = getSettingsFocusables()
+    const current = focusables.indexOf(document.activeElement as HTMLElement)
+    const wrapped = focusTrapIndex(current, focusables.length, event.shiftKey)
+    if (wrapped !== null) {
+      event.preventDefault()
+      focusables[wrapped]?.focus()
+    }
+  }
+
+  if (isDebugToggleKey(event)) setDebugEnabled(!debugEnabled)
+  if (isPreviewToggleKey(event)) setPreviewEnabled(!previewEnabled)
 })
 document.addEventListener('pointerdown', (event) => {
-  if (!soundToggle.contains(event.target as Node)) void soundPlayer.unlock()
+  if (settingsOpen && !settingsPanel.contains(event.target as Node) && !settingsToggle.contains(event.target as Node)) {
+    closeSettings()
+  }
+  void soundPlayer.unlock()
 })
 document.addEventListener('keydown', () => {
-  if (document.activeElement !== soundToggle) void soundPlayer.unlock()
+  if (document.activeElement !== soundSetting) void soundPlayer.unlock()
 })
 window.addEventListener('pagehide', () => {
   stopSession()
@@ -367,12 +440,12 @@ window.addEventListener('pagehide', () => {
 
 window.addEventListener('resize', applyStageLayout)
 document.addEventListener('fullscreenchange', () => {
-  updateFullscreenToggle()
+  syncSettings()
   applyStageLayout()
 })
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(applyStageLayout).observe(dock)
 
 renderGame(context, game, renderOptions)
-updateFullscreenToggle()
+syncSettings()
 applyStageLayout()
 void startSession()

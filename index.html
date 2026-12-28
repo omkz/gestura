@@ -16,13 +16,39 @@
           <button id="retry" type="button" hidden>Retry camera</button>
         </div>
       </section>
-      <aside id="dock" aria-label="Game controls and camera preview">
-        <div id="controls">
-          <button id="sound-toggle" type="button" aria-pressed="true" aria-label="Enable game sounds">Enable sound</button>
-          <button id="fullscreen-toggle" type="button" aria-pressed="false" aria-label="Enter fullscreen">Fullscreen</button>
-        </div>
+      <aside id="dock" aria-label="Camera preview">
         <canvas id="camera-preview" width="200" height="150" aria-label="Mirrored webcam preview" hidden></canvas>
       </aside>
+      <div id="settings-controls">
+        <button id="settings-toggle" type="button" aria-label="Open settings" aria-expanded="false" aria-controls="settings-panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M19.4 13a7.8 7.8 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.8 7.8 0 0 0-1.7-1L15 3h-4l-.4 3a7.8 7.8 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.8 7.8 0 0 0 1.7 1L11 21h4l.4-3a7.8 7.8 0 0 0 1.7-1l2.4 1 2-3.4z" />
+            <circle cx="13" cy="12" r="3" />
+          </svg>
+        </button>
+        <section id="settings-panel" role="dialog" aria-labelledby="settings-title" aria-modal="true" hidden>
+          <header class="settings-header">
+            <h2 id="settings-title">Settings</h2>
+            <button id="settings-close" type="button" aria-label="Close settings">×</button>
+          </header>
+          <label class="setting-row" for="sound-setting">
+            <span class="setting-label">Sound <span id="sound-shortcut-note" class="setting-note"></span></span>
+            <input id="sound-setting" type="checkbox" role="switch" aria-label="Sound">
+          </label>
+          <label class="setting-row" for="preview-setting">
+            <span class="setting-label">Webcam preview <kbd>V</kbd></span>
+            <input id="preview-setting" type="checkbox" role="switch" aria-label="Webcam preview">
+          </label>
+          <label id="fullscreen-setting-row" class="setting-row" for="fullscreen-setting">
+            <span class="setting-label">Fullscreen</span>
+            <input id="fullscreen-setting" type="checkbox" role="switch" aria-label="Fullscreen">
+          </label>
+          <label class="setting-row" for="performance-setting">
+            <span class="setting-label">Performance monitor <kbd>D</kbd></span>
+            <input id="performance-setting" type="checkbox" role="switch" aria-label="Performance monitor">
+          </label>
+        </section>
+      </div>
       <div id="debug-overlay" hidden>
         <button id="debug-copy" type="button">Copy</button>
         <pre id="debug-metrics">Collecting performance metrics…</pre>

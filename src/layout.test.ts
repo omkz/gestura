@@ -8,6 +8,8 @@ function expectContainedAndClear(
   dockWidth: number,
   dockHeight: number,
   margin = 12,
+  cornerWidth = 0,
+  cornerHeight = 0,
 ): void {
   expect(layout.x).toBeGreaterThanOrEqual(0)
   expect(layout.y).toBeGreaterThanOrEqual(0)
@@ -21,6 +23,13 @@ function expectContainedAndClear(
   const dockTop = viewportHeight - dockHeight - margin
   const intersects = layout.x < viewportWidth - margin && stageRight > dockLeft && layout.y < viewportHeight - margin && stageBottom > dockTop
   expect(intersects).toBe(false)
+
+  if (cornerWidth > 0 && cornerHeight > 0) {
+    const cornerLeft = viewportWidth - cornerWidth - margin
+    const cornerBottom = margin + cornerHeight
+    const coversCorner = layout.x < viewportWidth - margin && stageRight > cornerLeft && layout.y < cornerBottom && stageBottom > margin
+    expect(coversCorner).toBe(false)
+  }
 }
 
 describe('responsive stage layout', () => {
@@ -42,6 +51,14 @@ describe('responsive stage layout', () => {
     expect(layout.mode).toBe('bottom')
     expectContainedAndClear(layout, 390, 844, 220, 260)
     expect(layout.y + layout.height).toBeLessThanOrEqual(844 - 260 - 24)
+  })
+
+  it('keeps the top-right settings gear clear on desktop and narrow layouts', () => {
+    for (const [width, height] of [[1366, 768], [390, 844]] as const) {
+      const layout = computeStageLayout(width, height, 220, 260, 12, 40, 40)
+
+      expectContainedAndClear(layout, width, height, 220, 260, 12, 40, 40)
+    }
   })
 
   it('uses the available space when there is no dock and never returns negative dimensions', () => {

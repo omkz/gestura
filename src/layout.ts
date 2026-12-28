@@ -34,15 +34,20 @@ export function computeStageLayout(
   dockWidth: number,
   dockHeight: number,
   margin = 12,
+  cornerWidth = 0,
+  cornerHeight = 0,
 ): StageLayout {
   const width = nonNegative(viewportWidth)
   const height = nonNegative(viewportHeight)
   const safeMargin = nonNegative(margin)
   const controlsWidth = nonNegative(dockWidth)
   const controlsHeight = nonNegative(dockHeight)
+  const topCornerWidth = nonNegative(cornerWidth)
+  const topCornerHeight = nonNegative(cornerHeight)
+  const reservedWidth = Math.max(controlsWidth, topCornerWidth)
   const beside = fitStage(width - 2 * safeMargin, height - 2 * safeMargin)
 
-  if ((width - beside.width) / 2 >= controlsWidth + 2 * safeMargin) {
+  if ((width - beside.width) / 2 >= reservedWidth + 2 * safeMargin) {
     return {
       x: (width - beside.width) / 2,
       y: (height - beside.height) / 2,
@@ -52,8 +57,9 @@ export function computeStageLayout(
     }
   }
 
-  const side = fitStage(width - 2 * (controlsWidth + 2 * safeMargin), height - 2 * safeMargin)
-  const bottomMaxHeight = height - 3 * safeMargin - controlsHeight
+  const side = fitStage(width - 2 * (reservedWidth + 2 * safeMargin), height - 2 * safeMargin)
+  const topSafeHeight = topCornerHeight > 0 ? topCornerHeight + 2 * safeMargin : safeMargin
+  const bottomMaxHeight = height - topSafeHeight - 2 * safeMargin - controlsHeight
   const bottom = fitStage(width - 2 * safeMargin, bottomMaxHeight)
 
   if (side.scale >= bottom.scale) {
@@ -69,7 +75,7 @@ export function computeStageLayout(
   const bottomAvailableHeight = nonNegative(bottomMaxHeight)
   return {
     x: (width - bottom.width) / 2,
-    y: Math.min(height, safeMargin) + (bottomAvailableHeight - bottom.height) / 2,
+    y: Math.min(height, topSafeHeight) + (bottomAvailableHeight - bottom.height) / 2,
     width: bottom.width,
     height: bottom.height,
     mode: 'bottom',

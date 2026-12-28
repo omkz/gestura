@@ -14,6 +14,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | `hand.worker.ts` | Load local MediaPipe assets, infer on transferred `ImageBitmap` frames, and transfer compact landmarks off the main thread. |
 | `preview.ts` | Draw the local mirrored camera preview and hand-control feedback without running inference. |
 | `layout.ts` | Fit and position the fixed 4:3 game stage around the viewport and control dock. |
+| `settings.ts` | Exclude settings-overlay time from the monotonic game clock and provide keyboard-focus helpers. |
 | `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
 | `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
 | `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
@@ -26,11 +27,15 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 2. Configure Hand Landmarker with `runningMode: "VIDEO"` and `numHands: 1`. Run inference in a Vite module worker and transfer fresh frames as `ImageBitmap`s; allow only one request in flight and skip frames while busy. Keep inference capped at 20 Hz with increasing timestamps while Canvas rendering and gameplay continue on the main thread. Measure inference duration in the worker and return it with normalized hand coordinates and compact landmark coordinates. Resolve the module WASM loader and binary through Vite `?url` asset imports so worker assets remain local and work in development and production. Prefer the GPU delegate when an `OffscreenCanvas` WebGL2 probe succeeds, retry with CPU inside the worker if GPU initialization fails, and use main-thread CPU inference if worker initialization fails. Report the active inference mode and selected delegate in the debug overlay, and terminate workers on shutdown or camera restart.
 3. Average the raw x coordinates of the wrist and four knuckles (0, 5, 9, 13, 17). Mirror once using `u = clamp((0.8 - x) / 0.6, 0, 1)`. Map 0–1 between the basket's leftmost and rightmost legal centers. Keep the basket fully visible.
 4. Start practice after 300 ms of continuous detection. Treat 250 ms without a valid sample as tracking loss. Clear old samples on reset.
-5. Show a mirrored webcam preview no wider than 200 px in the lower-right control dock. Draw the existing hand landmarks, a highlighted palm control point, and boundaries for the 20%–80% control range; color feedback green inside, yellow outside and red after tracking loss. Toggle it with `V`, cap preview drawing at 15 FPS, and reuse the camera stream and inference results without recording or uploading frames.
+5. Show a mirrored webcam preview no wider than 200 px in the lower-right dock. Draw the existing hand landmarks, a highlighted palm control point, and boundaries for the 20%–80% control range; color feedback green inside, yellow outside and red after tracking loss. Toggle it with `V`, cap preview drawing at 15 FPS, and reuse the camera stream and inference results without recording or uploading frames. Hiding the preview must not stop inference.
 
 ## Responsive layout
 
-Fill the browser viewport without scrolling. Keep the 640×480 playfield at a uniform 4:3 scale, centered and clear of the lower-right sound/fullscreen/preview dock; reserve a side or bottom safe area when needed. The fullscreen control follows browser fullscreen transitions, and window resizing recalculates the stage. Keep the page heading available to assistive technology but visually hidden, and use the canvas for gameplay instructions so the separate status notice only appears during startup or errors.
+Fill the browser viewport without scrolling. Keep the 640×480 playfield at a uniform 4:3 scale, centered and clear of the lower-right camera dock and top-right settings gear; reserve a side or bottom safe area when needed. The fullscreen setting follows actual browser fullscreen transitions, and window resizing recalculates the stage. Keep the page heading available to assistive technology but visually hidden, and use the canvas for gameplay instructions so the separate status notice only appears during startup or errors.
+
+## Settings overlay
+
+Open the compact settings panel from the gear. Sound reflects the persisted mute preference, webcam preview is on by default, fullscreen reflects the browser's actual state, and the performance monitor is off by default. Keep the `V` and `D` shortcuts synchronized with their switches. While settings are open, pause all game and round timers using an adjusted monotonic clock, but keep camera inference and tracking active; resume without applying the overlay duration to gameplay. Close with Escape, the close control or an outside click, return focus to the gear, and keep Tab navigation inside the dialog.
 
 ## Round and clocks
 
