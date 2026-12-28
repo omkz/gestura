@@ -24,7 +24,7 @@ Gestura is a collection of short motion games for visitors at a Cloud9 booth. A 
 
 ## Booth behavior
 
-If tracking drops during play, pause the timer and falling eggs. Show “Raise one hand to continue.” Resume with a short countdown or reset after ten seconds without a hand. Keep the camera feed off the main playfield and save no video. The game should run offline once installed.
+If tracking drops during play, pause the timer and falling eggs. Show “Raise one hand to continue.” Resume with a short countdown or reset after ten seconds without a hand. Keep the camera feed off the main playfield and save no video. Provide a mute toggle for procedural sound effects and remember that preference locally. The game should run offline once installed.
 
 ## First playtest
 

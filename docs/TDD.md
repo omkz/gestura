@@ -14,6 +14,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
 | `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
 | `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
+| `audio.ts` | Collect one-shot sound events and synthesize bounded, optional effects with a reusable Web Audio context. |
 
 ## Camera and controls
 
@@ -33,6 +34,10 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | Results | Show catches and points for five seconds, then reset to Ready. |
 
 Use a monotonic clock. On tracking loss during practice or the initial countdown, return to Ready. If tracking fails during the resume countdown, pause again. Never apply paused time as a simulation step.
+
+## Audio
+
+Synthesize catch, miss, countdown, ticking and round-end effects locally with the Web Audio API; do not load audio assets or music. Reuse one context, start or resume it only from a user gesture, and skip sounds while it is locked or muted rather than replaying queued events. Persist the mute preference locally, cap overlapping sounds, and keep gameplay independent of audio support.
 
 ## Drops and scoring
 

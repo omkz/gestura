@@ -1,4 +1,5 @@
 import './style.css'
+import { collectSoundEvents, createSoundPlayer, type SoundId } from './audio'
 import { createGame, resetGame, updateGame } from './game'
 import { createHandTracker, type HandTracker } from './hand'
 import { renderGame } from './render'
@@ -8,8 +9,11 @@ const context = canvas.getContext('2d')!
 const video = document.querySelector<HTMLVideoElement>('#camera-video')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const retryButton = document.querySelector<HTMLButtonElement>('#retry')!
+const soundToggle = document.querySelector<HTMLButtonElement>('#sound-toggle')!
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
 const renderOptions = { reducedMotion: motionPreference.matches }
+const soundPlayer = createSoundPlayer()
+const soundEvents: SoundId[] = []
 
 motionPreference.addEventListener('change', (event) => {
   renderOptions.reducedMotion = event.matches
@@ -20,6 +24,39 @@ let tracker: HandTracker | null = null
 let cameraStream: MediaStream | null = null
 let sessionId = 0
 let animationFrame: number | null = null
+
+function updateSoundToggle(): void {
+  soundToggle.disabled = !soundPlayer.available
+  soundToggle.setAttribute('aria-pressed', String(!soundPlayer.muted))
+  if (!soundPlayer.available) {
+    soundToggle.textContent = 'Sound unavailable'
+    soundToggle.setAttribute('aria-label', 'Sound unavailable')
+  } else if (soundPlayer.muted) {
+    soundToggle.textContent = 'Sound: Off'
+    soundToggle.setAttribute('aria-label', 'Unmute game sounds')
+  } else if (!soundPlayer.unlocked) {
+    soundToggle.textContent = 'Enable sound'
+    soundToggle.setAttribute('aria-label', 'Enable game sounds')
+  } else {
+    soundToggle.textContent = 'Sound: On'
+    soundToggle.setAttribute('aria-label', 'Mute game sounds')
+  }
+}
+
+function advanceGame(sample: number | null, nowMs: number): void {
+  const previous = game
+  const next = updateGame(game, sample, nowMs)
+  game = next
+  collectSoundEvents(previous, next, soundEvents)
+  try {
+    for (const sound of soundEvents) soundPlayer.play(sound)
+  } catch (error) {
+    console.warn('Could not play a game sound.', error)
+  }
+}
+
+soundPlayer.onChange(updateSoundToggle)
+updateSoundToggle()
 
 function showStatus(message: string): void {
   if (status.textContent !== message) status.textContent = message
@@ -101,14 +138,14 @@ function startRenderLoop(id: number): void {
       lastTimestamp = timestamp
 
       try {
-        game = updateGame(game, tracker.detect(video, timestamp), nowMs)
+        advanceGame(tracker.detect(video, timestamp), nowMs)
       } catch (error) {
         console.error('Hand tracking inference failed.', error)
         failSession(id, 'Hand tracking stopped unexpectedly. Retry to restart the camera.')
         return
       }
     } else {
-      game = updateGame(game, null, nowMs)
+      advanceGame(null, nowMs)
     }
 
     renderGame(context, game, renderOptions)
@@ -170,7 +207,22 @@ async function startSession(): Promise<void> {
 }
 
 retryButton.addEventListener('click', () => void startSession())
-window.addEventListener('pagehide', stopSession)
+soundToggle.addEventListener('click', () => {
+  if (!soundPlayer.available) return
+  if (soundPlayer.muted) soundPlayer.setMuted(false)
+  else if (soundPlayer.unlocked) soundPlayer.setMuted(true)
+  void soundPlayer.unlock()
+})
+document.addEventListener('pointerdown', (event) => {
+  if (!soundToggle.contains(event.target as Node)) void soundPlayer.unlock()
+})
+document.addEventListener('keydown', () => {
+  if (document.activeElement !== soundToggle) void soundPlayer.unlock()
+})
+window.addEventListener('pagehide', () => {
+  stopSession()
+  soundPlayer.close()
+})
 
 renderGame(context, game, renderOptions)
 void startSession()
