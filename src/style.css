@@ -65,6 +65,22 @@ h1 {
   cursor: not-allowed;
 }
 
+#debug-overlay {
+  position: fixed;
+  z-index: 1;
+  top: 12px;
+  left: 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #6e6a5e;
+  border-radius: 4px;
+  color: #f4f0e9;
+  background: rgb(24 33 38 / 90%);
+  font: 12px/1.5 ui-monospace, monospace;
+  text-align: left;
+  pointer-events: none;
+}
+
 #camera-video {
   position: fixed;
   width: 1px;

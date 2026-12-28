@@ -15,6 +15,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
 | `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
 | `audio.ts` | Collect one-shot sound events and synthesize bounded, optional effects with a reusable Web Audio context. |
+| `perf.ts` | Maintain bounded performance samples and provide read-only debug metrics, separate from gameplay. |
 
 ## Camera and controls
 
@@ -38,6 +39,10 @@ Use a monotonic clock. On tracking loss during practice or the initial countdown
 ## Audio
 
 Synthesize catch, miss, countdown, ticking and round-end effects locally with the Web Audio API; do not load audio assets or music. Reuse one context, start or resume it only from a user gesture, and skip sounds while it is locked or muted rather than replaying queued events. Persist the mute preference locally, cap overlapping sounds, and keep gameplay independent of audio support.
+
+## Performance overlay
+
+Press `D` to show or hide the opt-in debug overlay. It refreshes every 500 ms with render and hand-tracking rates, average and p95 inference/frame times, active object and audio voice counts, and JS heap usage where supported. Keep samples in bounded rolling buffers and do not couple monitoring to game state transitions.
 
 ## Drops and scoring
 

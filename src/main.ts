@@ -2,6 +2,7 @@ import './style.css'
 import { collectSoundEvents, createSoundPlayer, type SoundId } from './audio'
 import { createGame, resetGame, updateGame } from './game'
 import { createHandTracker, type HandTracker } from './hand'
+import { createPerfMonitor, formatPerfSnapshot, isDebugToggleKey, readHeapUsage } from './perf'
 import { renderGame } from './render'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#playfield')!
@@ -10,10 +11,13 @@ const video = document.querySelector<HTMLVideoElement>('#camera-video')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const retryButton = document.querySelector<HTMLButtonElement>('#retry')!
 const soundToggle = document.querySelector<HTMLButtonElement>('#sound-toggle')!
+const debugOverlay = document.querySelector<HTMLPreElement>('#debug-overlay')!
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
 const renderOptions = { reducedMotion: motionPreference.matches }
 const soundPlayer = createSoundPlayer()
 const soundEvents: SoundId[] = []
+const perfMonitor = createPerfMonitor()
+const perfCounts = { eggs: 0, effects: 0, audioVoices: 0, heapUsedBytes: null as number | null }
 
 motionPreference.addEventListener('change', (event) => {
   renderOptions.reducedMotion = event.matches
@@ -24,6 +28,7 @@ let tracker: HandTracker | null = null
 let cameraStream: MediaStream | null = null
 let sessionId = 0
 let animationFrame: number | null = null
+let debugEnabled = false
 
 function updateSoundToggle(): void {
   soundToggle.disabled = !soundPlayer.available
@@ -126,6 +131,7 @@ function startRenderLoop(id: number): void {
 
   const frame = (nowMs: number): void => {
     if (id !== sessionId || tracker === null) return
+    if (debugEnabled) perfMonitor.recordFrame(nowMs)
 
     if (
       video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
@@ -138,7 +144,18 @@ function startRenderLoop(id: number): void {
       lastTimestamp = timestamp
 
       try {
-        advanceGame(tracker.detect(video, timestamp), nowMs)
+        let sample: number | null
+        if (debugEnabled) {
+          const inferenceStartedAt = performance.now()
+          try {
+            sample = tracker.detect(video, timestamp)
+          } finally {
+            perfMonitor.recordInference(performance.now() - inferenceStartedAt)
+          }
+        } else {
+          sample = tracker.detect(video, timestamp)
+        }
+        advanceGame(sample, nowMs)
       } catch (error) {
         console.error('Hand tracking inference failed.', error)
         failSession(id, 'Hand tracking stopped unexpectedly. Retry to restart the camera.')
@@ -150,6 +167,18 @@ function startRenderLoop(id: number): void {
 
     renderGame(context, game, renderOptions)
     updateTrackingStatus()
+
+    if (debugEnabled) {
+      perfCounts.eggs = game.eggs.length
+      perfCounts.effects = game.effects.length
+      perfCounts.audioVoices = soundPlayer.activeVoiceCount
+      perfCounts.heapUsedBytes = readHeapUsage(
+        performance as Performance & { memory?: { usedJSHeapSize?: number } },
+      )
+      const snapshot = perfMonitor.report(performance.now(), perfCounts)
+      if (snapshot !== null) debugOverlay.textContent = formatPerfSnapshot(snapshot)
+    }
+
     animationFrame = requestAnimationFrame(frame)
   }
 
@@ -207,6 +236,16 @@ async function startSession(): Promise<void> {
 }
 
 retryButton.addEventListener('click', () => void startSession())
+document.addEventListener('keydown', (event) => {
+  if (!isDebugToggleKey(event)) return
+  debugEnabled = !debugEnabled
+  debugOverlay.hidden = !debugEnabled
+  debugOverlay.setAttribute('aria-hidden', String(!debugEnabled))
+  if (debugEnabled) {
+    perfMonitor.reset(performance.now())
+    debugOverlay.textContent = 'Collecting performance metrics…'
+  }
+})
 soundToggle.addEventListener('click', () => {
   if (!soundPlayer.available) return
   if (soundPlayer.muted) soundPlayer.setMuted(false)
