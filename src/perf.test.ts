@@ -1,14 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createPerfMonitor,
   createRollingSamples,
+  copyTextToClipboard,
   formatPerfSnapshot,
   isDebugToggleKey,
   readHeapUsage,
   type PerfCounts,
 } from './perf'
 
-const counts: PerfCounts = { eggs: 2, effects: 1, audioVoices: 3, heapUsedBytes: 2 * 1024 * 1024 }
+const counts: PerfCounts = {
+  eggs: 2,
+  effects: 1,
+  audioVoices: 3,
+  heapUsedBytes: 2 * 1024 * 1024,
+  inferenceMode: 'Worker',
+}
 
 describe('rolling performance samples', () => {
   it('keeps only the newest bounded samples and calculates mean and p95', () => {
@@ -93,11 +100,30 @@ describe('performance display helpers', () => {
 
     const monitor = createPerfMonitor()
     monitor.reset(0)
-    const snapshot = monitor.report(500, { eggs: 0, effects: 0, audioVoices: 0, heapUsedBytes: null })!
+    const snapshot = monitor.report(500, {
+      eggs: 0,
+      effects: 0,
+      audioVoices: 0,
+      heapUsedBytes: null,
+      inferenceMode: null,
+    })!
     const text = formatPerfSnapshot(snapshot)
     expect(text).toContain('Render FPS: 0.0')
     expect(text).toContain('MediaPipe inference: avg n/a ms / p95 n/a ms')
+    expect(text).toContain('Inference mode: n/a')
     expect(text).toContain('JS heap: n/a')
+
+    expect(formatPerfSnapshot({ ...snapshot, inferenceMode: 'Worker' })).toContain('Inference mode: Worker')
+    expect(formatPerfSnapshot({ ...snapshot, inferenceMode: 'Main Thread' })).toContain('Inference mode: Main Thread')
+  })
+
+  it('copies current metrics and reports unavailable or failed clipboard writes', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    expect(await copyTextToClipboard({ writeText }, 'current metrics')).toBe(true)
+    expect(writeText).toHaveBeenCalledWith('current metrics')
+    expect(await copyTextToClipboard(undefined, 'metrics')).toBe(false)
+    expect(await copyTextToClipboard({ writeText: vi.fn().mockRejectedValue(new Error('denied')) }, 'metrics')).toBe(false)
+    expect(await copyTextToClipboard({ writeText: () => { throw new Error('unavailable') } }, 'metrics')).toBe(false)
   })
 
   it('toggles only on an unmodified, non-repeated D key press', () => {

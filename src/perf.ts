@@ -11,6 +11,7 @@ export interface PerfCounts {
   effects: number
   audioVoices: number
   heapUsedBytes: number | null
+  inferenceMode: string | null
 }
 
 export interface PerfSnapshot extends PerfCounts {
@@ -106,6 +107,7 @@ export function createPerfMonitor(options: PerfMonitorOptions = {}): PerfMonitor
     effects: 0,
     audioVoices: 0,
     heapUsedBytes: null,
+    inferenceMode: null,
   }
 
   let lastReportAt = 0
@@ -146,6 +148,7 @@ export function createPerfMonitor(options: PerfMonitorOptions = {}): PerfMonitor
       snapshot.effects = counts.effects
       snapshot.audioVoices = counts.audioVoices
       snapshot.heapUsedBytes = counts.heapUsedBytes
+      snapshot.inferenceMode = counts.inferenceMode
 
       lastReportAt = nowMs
       frameCount = 0
@@ -177,8 +180,22 @@ export function formatPerfSnapshot(snapshot: PerfSnapshot): string {
     `MediaPipe inference: avg ${formatValue(snapshot.inferenceAverageMs)} ms / p95 ${formatValue(snapshot.inferenceP95Ms)} ms`,
     `Frame time: avg ${formatValue(snapshot.frameAverageMs)} ms / p95 ${formatValue(snapshot.frameP95Ms)} ms`,
     `Eggs: ${snapshot.eggs}  Effects: ${snapshot.effects}  Audio voices: ${snapshot.audioVoices}`,
+    `Inference mode: ${snapshot.inferenceMode ?? 'n/a'}`,
     `JS heap: ${heap}`,
   ].join('\n')
+}
+
+export async function copyTextToClipboard(
+  clipboard: { writeText: (text: string) => Promise<void> } | null | undefined,
+  text: string,
+): Promise<boolean> {
+  if (typeof clipboard?.writeText !== 'function') return false
+  try {
+    await clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function isDebugToggleKey(event: DebugKeyEvent): boolean {

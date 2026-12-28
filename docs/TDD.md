@@ -10,7 +10,8 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | File under `src/` | Responsibility |
 | --- | --- |
 | `main.ts` | Initialize assets and camera, run one animation loop, handle retry and shutdown. |
-| `hand.ts` | Convert camera frames into a normalized horizontal position or a missing-hand signal. |
+| `hand.ts` | Manage worker/main-thread inference, transferable frame requests, and normalized hand coordinates. |
+| `hand.worker.ts` | Load local MediaPipe assets and infer on transferred `ImageBitmap` frames off the main thread. |
 | `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
 | `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
 | `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
@@ -20,7 +21,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 ## Camera and controls
 
 1. Request video only. Use a hidden video element and process frames locally. Never record, upload or persist frames. Show a retry action if permission is denied, the camera disconnects or model loading fails.
-2. Configure Hand Landmarker with `runningMode: "VIDEO"` and `numHands: 1`. Call `detectForVideo` once per fresh frame at up to 20 Hz with increasing timestamps. Draw independently with `requestAnimationFrame`. Skip stale frames. Measure stalls before moving inference to a worker.
+2. Configure Hand Landmarker with `runningMode: "VIDEO"` and `numHands: 1`. Run inference in a Vite module worker and transfer fresh frames as `ImageBitmap`s; allow only one request in flight and skip frames while busy. Keep inference capped at 20 Hz with increasing timestamps while Canvas rendering and gameplay continue on the main thread. Measure inference duration in the worker and return it with normalized hand coordinates. Resolve the module WASM loader and binary through Vite `?url` asset imports so worker assets remain local and work in development and production. Fall back to main-thread inference if worker initialization fails, and terminate workers on shutdown or camera restart.
 3. Average the raw x coordinates of the wrist and four knuckles (0, 5, 9, 13, 17). Mirror once using `u = clamp((0.8 - x) / 0.6, 0, 1)`. Map 0–1 between the basket's leftmost and rightmost legal centers. Keep the basket fully visible.
 4. Start practice after 300 ms of continuous detection. Treat 250 ms without a valid sample as tracking loss. Clear old samples on reset.
 
@@ -42,7 +43,8 @@ Synthesize catch, miss, countdown, ticking and round-end effects locally with th
 
 ## Performance overlay
 
-Press `D` to show or hide the opt-in debug overlay. It refreshes every 500 ms with render and hand-tracking rates, average and p95 inference/frame times, active object and audio voice counts, and JS heap usage where supported. Keep samples in bounded rolling buffers and do not couple monitoring to game state transitions.
+Press `D` to show or hide the opt-in debug overlay. It refreshes every 500 ms with render and hand-tracking rates, average and p95 inference/frame times, active object and audio voice counts, JS heap usage where supported, and the active inference mode (`Worker` or `Main Thread`). Keep samples in bounded rolling buffers and do not couple monitoring to game state transitions.
+Use the overlay's Copy button to copy the currently displayed metrics; report success briefly and continue live updates.
 
 ## Drops and scoring
 
@@ -54,7 +56,7 @@ When an object's center crosses the basket rim from above, interpolate the baske
 
 ## Offline build and verification
 
-Bundle the model and matching WASM runtime under `public/`. Pin dependencies and serve the built `dist/` directory on localhost. Use local assets throughout. Stop camera tracks and close the detector on shutdown.
+Bundle the model and matching WASM runtime under `public/`. Pin dependencies and serve the built `dist/` directory on localhost. Use local assets throughout, including module-compatible WASM for the worker. Stop camera tracks, close the detector, and terminate the worker on shutdown.
 
 - **Vitest** — Test seeded repeatability, left/right balance, object rates and unlock timing, reachable drops, object scoring and score floor, practice scoring, fast crossings, misses, pause and resume, the exact cutoff and consecutive resets with simulated time.
 - **Booth test** — Disconnect Wi-Fi, start the local build with a cold browser cache and complete three rounds. Try both hands separately, seated and standing. Verify camera recovery, reachable drops and a clean handoff.

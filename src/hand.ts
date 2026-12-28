@@ -2,9 +2,49 @@ const PALM_LANDMARKS = [0, 5, 9, 13, 17] as const
 
 export type HandLandmark = { x: number }
 
-export interface HandTracker {
-  detect(video: HTMLVideoElement, timestampMs: number): number | null
+export interface HandLandmarkerLike {
+  detectForVideo(frame: HTMLVideoElement | ImageBitmap, timestampMs: number): {
+    landmarks: readonly (readonly HandLandmark[])[]
+  }
   close(): void
+}
+
+export interface HandResult {
+  x: number | null
+  durationMs: number
+}
+
+export interface HandTracker {
+  readonly mode: 'worker' | 'main'
+  readonly busy: boolean
+  request(video: HTMLVideoElement, timestampMs: number): boolean
+  poll(): HandResult | null
+  close(): void
+}
+
+export type HandWorkerRequest =
+  | { type: 'init' }
+  | { type: 'detect'; id: number; frame: ImageBitmap; timestampMs: number }
+
+export type HandWorkerResponse =
+  | { type: 'ready' }
+  | { type: 'init-error'; message: string }
+  | { type: 'result'; id: number; x: number | null; durationMs: number }
+  | { type: 'error'; id: number; message: string }
+
+export interface HandWorkerPort {
+  addEventListener(type: 'message', listener: (event: { data: HandWorkerResponse }) => void): void
+  addEventListener(type: 'error', listener: (event: { message?: string }) => void): void
+  removeEventListener(type: 'message', listener: (event: { data: HandWorkerResponse }) => void): void
+  removeEventListener(type: 'error', listener: (event: { message?: string }) => void): void
+  postMessage(message: HandWorkerRequest, transfer?: Transferable[]): void
+  terminate(): void
+}
+
+export interface WorkerTrackerOptions {
+  captureFrame?: (video: HTMLVideoElement) => Promise<ImageBitmap>
+  initTimeoutMs?: number
+  signal?: AbortSignal
 }
 
 export function palmX(landmarks: readonly HandLandmark[]): number | null {
@@ -27,24 +67,251 @@ export function mirrorToUnit(x: number): number {
   return clamp((0.8 - x) / 0.6)
 }
 
-export async function createHandTracker(): Promise<HandTracker> {
+export function unitFromLandmarks(landmarks: readonly HandLandmark[] | undefined): number | null {
+  const x = landmarks ? palmX(landmarks) : null
+  return x === null ? null : mirrorToUnit(x)
+}
+
+export async function loadHandLandmarker(
+  useModule: boolean,
+  wasmFileset?: { wasmLoaderPath: string; wasmBinaryPath: string },
+): Promise<HandLandmarkerLike> {
   const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision')
-  const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm')
-  const landmarker = await HandLandmarker.createFromOptions(vision, {
+  const vision = wasmFileset ?? await FilesetResolver.forVisionTasks('/mediapipe/wasm', useModule)
+  return HandLandmarker.createFromOptions(vision, {
     baseOptions: { modelAssetPath: '/models/hand_landmarker.task' },
     runningMode: 'VIDEO',
     numHands: 1,
   })
+}
+
+export function inferImageFrame(
+  landmarker: HandLandmarkerLike,
+  frame: ImageBitmap,
+  timestampMs: number,
+  now: () => number = () => performance.now(),
+): HandResult {
+  const startedAt = now()
+  try {
+    const result = landmarker.detectForVideo(frame, timestampMs)
+    return { x: unitFromLandmarks(result.landmarks[0]), durationMs: now() - startedAt }
+  } finally {
+    frame.close()
+  }
+}
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+export function createWorkerHandTracker(
+  spawn: () => HandWorkerPort,
+  options: WorkerTrackerOptions = {},
+): Promise<HandTracker> {
+  const signal = options.signal
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('Hand tracking worker initialization was cancelled.'))
+
+  let worker: HandWorkerPort
+  try {
+    worker = spawn()
+  } catch (error) {
+    return Promise.reject(error)
+  }
+
+  return new Promise((resolve, reject) => {
+    let initialized = false
+    let closed = false
+    let busy = false
+    let nextId = 0
+    let pendingId: number | null = null
+    let fatalError: Error | null = null
+    let resultReady = false
+    let initTimeout: ReturnType<typeof setTimeout> | null = null
+    const result: HandResult = { x: null, durationMs: 0 }
+
+    const clearInitTimeout = (): void => {
+      if (initTimeout !== null) clearTimeout(initTimeout)
+      initTimeout = null
+    }
+
+    const removeListeners = (): void => {
+      worker.removeEventListener('message', onMessage)
+      worker.removeEventListener('error', onWorkerError)
+      signal?.removeEventListener('abort', onAbort)
+    }
+
+    const terminate = (): void => {
+      if (closed) return
+      closed = true
+      busy = false
+      pendingId = null
+      resultReady = false
+      clearInitTimeout()
+      removeListeners()
+      worker.terminate()
+    }
+
+    const failInitialization = (error: unknown): void => {
+      if (initialized || closed) return
+      const failure = toError(error)
+      closed = true
+      clearInitTimeout()
+      removeListeners()
+      worker.terminate()
+      reject(failure)
+    }
+
+    const tracker: HandTracker = {
+      mode: 'worker',
+      get busy() {
+        return busy
+      },
+      request(video, timestampMs): boolean {
+        if (closed || busy || fatalError !== null) return false
+        busy = true
+        const id = ++nextId
+        pendingId = id
+
+        const captureFrame = options.captureFrame ?? ((source: HTMLVideoElement) => createImageBitmap(source))
+        void captureFrame(video).then((frame) => {
+          if (closed || pendingId !== id) {
+            frame.close()
+            return
+          }
+          try {
+            worker.postMessage({ type: 'detect', id, frame, timestampMs }, [frame])
+          } catch (error) {
+            frame.close()
+            if (pendingId === id) {
+              pendingId = null
+              busy = false
+              fatalError = toError(error)
+            }
+          }
+        }, (error: unknown) => {
+          if (closed || pendingId !== id) return
+          pendingId = null
+          busy = false
+          fatalError = toError(error)
+        })
+        return true
+      },
+      poll(): HandResult | null {
+        if (closed) return null
+        if (fatalError !== null) throw fatalError
+        if (!resultReady) return null
+        resultReady = false
+        return result
+      },
+      close: terminate,
+    }
+
+    function onMessage(event: { data: HandWorkerResponse }): void {
+      if (closed) return
+      const message = event.data
+      if (!initialized) {
+        if (message.type === 'ready') {
+          initialized = true
+          clearInitTimeout()
+          resolve(tracker)
+        } else if (message.type === 'init-error') {
+          failInitialization(message.message)
+        }
+        return
+      }
+
+      if (message.type === 'error' && message.id === pendingId) {
+        pendingId = null
+        busy = false
+        fatalError = new Error(message.message)
+      } else if (message.type === 'result' && message.id === pendingId) {
+        pendingId = null
+        busy = false
+        result.x = message.x
+        result.durationMs = message.durationMs
+        resultReady = true
+      }
+    }
+
+    function onWorkerError(event: { message?: string }): void {
+      const error = new Error(event.message || 'Hand tracking worker failed.')
+      if (!initialized) {
+        failInitialization(error)
+      } else if (!closed) {
+        pendingId = null
+        busy = false
+        fatalError = error
+      }
+    }
+
+    function onAbort(): void {
+      if (!initialized) {
+        failInitialization(signal?.reason ?? new Error('Hand tracking worker initialization was cancelled.'))
+      } else {
+        terminate()
+      }
+    }
+
+    worker.addEventListener('message', onMessage)
+    worker.addEventListener('error', onWorkerError)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    initTimeout = setTimeout(() => failInitialization(new Error('Hand tracking worker initialization timed out.')), options.initTimeoutMs ?? 10_000)
+
+    try {
+      worker.postMessage({ type: 'init' })
+    } catch (error) {
+      failInitialization(error)
+    }
+  })
+}
+
+export async function createMainThreadHandTracker(signal?: AbortSignal): Promise<HandTracker> {
+  const landmarker = await loadHandLandmarker(false)
+  if (signal?.aborted) {
+    landmarker.close()
+    throw signal.reason ?? new Error('Hand tracking initialization was cancelled.')
+  }
+
+  let closed = false
+  let resultReady = false
+  const result: HandResult = { x: null, durationMs: 0 }
+  const close = (): void => {
+    if (closed) return
+    closed = true
+    signal?.removeEventListener('abort', close)
+    landmarker.close()
+  }
+  signal?.addEventListener('abort', close, { once: true })
 
   return {
-    detect(video, timestampMs) {
-      const result = landmarker.detectForVideo(video, timestampMs)
-      const landmarks = result.landmarks[0]
-      const x = landmarks ? palmX(landmarks) : null
-      return x === null ? null : mirrorToUnit(x)
+    mode: 'main',
+    get busy() {
+      return false
     },
-    close() {
-      landmarker.close()
+    request(video, timestampMs): boolean {
+      if (closed) return false
+      const startedAt = performance.now()
+      const detection = landmarker.detectForVideo(video, timestampMs)
+      result.x = unitFromLandmarks(detection.landmarks[0])
+      result.durationMs = performance.now() - startedAt
+      resultReady = true
+      return true
     },
+    poll(): HandResult | null {
+      if (closed || !resultReady) return null
+      resultReady = false
+      return result
+    },
+    close,
+  }
+}
+
+export async function createHandTracker(spawn: () => HandWorkerPort, signal?: AbortSignal): Promise<HandTracker> {
+  try {
+    return await createWorkerHandTracker(spawn, { signal })
+  } catch (workerError) {
+    if (signal?.aborted) throw signal.reason ?? workerError
+    console.warn('Hand tracking worker initialization failed; using main-thread inference.', workerError)
+    return createMainThreadHandTracker(signal)
   }
 }

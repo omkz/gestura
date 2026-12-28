@@ -1,8 +1,14 @@
 import './style.css'
 import { collectSoundEvents, createSoundPlayer, type SoundId } from './audio'
 import { createGame, resetGame, updateGame } from './game'
-import { createHandTracker, type HandTracker } from './hand'
-import { createPerfMonitor, formatPerfSnapshot, isDebugToggleKey, readHeapUsage } from './perf'
+import { createHandTracker, type HandTracker, type HandWorkerPort } from './hand'
+import {
+  copyTextToClipboard,
+  createPerfMonitor,
+  formatPerfSnapshot,
+  isDebugToggleKey,
+  readHeapUsage,
+} from './perf'
 import { renderGame } from './render'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#playfield')!
@@ -11,13 +17,21 @@ const video = document.querySelector<HTMLVideoElement>('#camera-video')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const retryButton = document.querySelector<HTMLButtonElement>('#retry')!
 const soundToggle = document.querySelector<HTMLButtonElement>('#sound-toggle')!
-const debugOverlay = document.querySelector<HTMLPreElement>('#debug-overlay')!
+const debugOverlay = document.querySelector<HTMLDivElement>('#debug-overlay')!
+const debugCopy = document.querySelector<HTMLButtonElement>('#debug-copy')!
+const debugMetrics = document.querySelector<HTMLPreElement>('#debug-metrics')!
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
 const renderOptions = { reducedMotion: motionPreference.matches }
 const soundPlayer = createSoundPlayer()
 const soundEvents: SoundId[] = []
 const perfMonitor = createPerfMonitor()
-const perfCounts = { eggs: 0, effects: 0, audioVoices: 0, heapUsedBytes: null as number | null }
+const perfCounts = {
+  eggs: 0,
+  effects: 0,
+  audioVoices: 0,
+  heapUsedBytes: null as number | null,
+  inferenceMode: null as string | null,
+}
 
 motionPreference.addEventListener('change', (event) => {
   renderOptions.reducedMotion = event.matches
@@ -26,9 +40,11 @@ motionPreference.addEventListener('change', (event) => {
 let game = createGame()
 let tracker: HandTracker | null = null
 let cameraStream: MediaStream | null = null
+let sessionAbortController: AbortController | null = null
 let sessionId = 0
 let animationFrame: number | null = null
 let debugEnabled = false
+let copyFeedbackTimeout: number | null = null
 
 function updateSoundToggle(): void {
   soundToggle.disabled = !soundPlayer.available
@@ -82,6 +98,8 @@ function updateTrackingStatus(): void {
 
 function stopSession(): void {
   sessionId += 1
+  sessionAbortController?.abort()
+  sessionAbortController = null
   if (animationFrame !== null) cancelAnimationFrame(animationFrame)
   animationFrame = null
 
@@ -133,36 +151,32 @@ function startRenderLoop(id: number): void {
     if (id !== sessionId || tracker === null) return
     if (debugEnabled) perfMonitor.recordFrame(nowMs)
 
-    if (
-      video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-      video.currentTime !== lastVideoTime &&
-      nowMs - lastInferenceAt >= 50
-    ) {
-      lastVideoTime = video.currentTime
-      lastInferenceAt = nowMs
-      const timestamp = Math.max(nowMs, lastTimestamp + 1)
-      lastTimestamp = timestamp
-
-      try {
-        let sample: number | null
-        if (debugEnabled) {
-          const inferenceStartedAt = performance.now()
-          try {
-            sample = tracker.detect(video, timestamp)
-          } finally {
-            perfMonitor.recordInference(performance.now() - inferenceStartedAt)
-          }
-        } else {
-          sample = tracker.detect(video, timestamp)
-        }
-        advanceGame(sample, nowMs)
-      } catch (error) {
-        console.error('Hand tracking inference failed.', error)
-        failSession(id, 'Hand tracking stopped unexpectedly. Retry to restart the camera.')
-        return
+    try {
+      const result = tracker.poll()
+      if (result !== null) {
+        if (debugEnabled) perfMonitor.recordInference(result.durationMs)
+        advanceGame(result.x, nowMs)
+      } else {
+        advanceGame(null, nowMs)
       }
-    } else {
-      advanceGame(null, nowMs)
+
+      if (
+        !tracker.busy &&
+        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        video.currentTime !== lastVideoTime &&
+        nowMs - lastInferenceAt >= 50
+      ) {
+        const timestamp = Math.max(nowMs, lastTimestamp + 1)
+        if (tracker.request(video, timestamp)) {
+          lastVideoTime = video.currentTime
+          lastInferenceAt = nowMs
+          lastTimestamp = timestamp
+        }
+      }
+    } catch (error) {
+      console.error('Hand tracking inference failed.', error)
+      failSession(id, 'Hand tracking stopped unexpectedly. Retry to restart the camera.')
+      return
     }
 
     renderGame(context, game, renderOptions)
@@ -172,11 +186,12 @@ function startRenderLoop(id: number): void {
       perfCounts.eggs = game.eggs.length
       perfCounts.effects = game.effects.length
       perfCounts.audioVoices = soundPlayer.activeVoiceCount
+      perfCounts.inferenceMode = tracker.mode === 'worker' ? 'Worker' : 'Main Thread'
       perfCounts.heapUsedBytes = readHeapUsage(
         performance as Performance & { memory?: { usedJSHeapSize?: number } },
       )
       const snapshot = perfMonitor.report(performance.now(), perfCounts)
-      if (snapshot !== null) debugOverlay.textContent = formatPerfSnapshot(snapshot)
+      if (snapshot !== null) debugMetrics.textContent = formatPerfSnapshot(snapshot)
     }
 
     animationFrame = requestAnimationFrame(frame)
@@ -188,6 +203,8 @@ function startRenderLoop(id: number): void {
 async function startSession(): Promise<void> {
   stopSession()
   const id = sessionId
+  const abortController = new AbortController()
+  sessionAbortController = abortController
   retryButton.hidden = true
   showStatus('Starting camera…')
 
@@ -216,7 +233,10 @@ async function startSession(): Promise<void> {
 
     showStatus('Loading local hand tracker…')
     loadingModel = true
-    const loadedTracker = await createHandTracker()
+    const loadedTracker = await createHandTracker(
+      () => new Worker(new URL('./hand.worker.ts', import.meta.url), { type: 'module' }) as HandWorkerPort,
+      abortController.signal,
+    )
     loadingModel = false
     if (id !== sessionId) {
       loadedTracker.close()
@@ -236,14 +256,23 @@ async function startSession(): Promise<void> {
 }
 
 retryButton.addEventListener('click', () => void startSession())
+debugCopy.addEventListener('click', async () => {
+  const copied = await copyTextToClipboard(navigator.clipboard, debugMetrics.textContent ?? '')
+  debugCopy.textContent = copied ? 'Copied!' : 'Copy failed'
+  if (!copied) console.warn('Could not copy debug metrics to the clipboard.')
+  if (copyFeedbackTimeout !== null) clearTimeout(copyFeedbackTimeout)
+  copyFeedbackTimeout = window.setTimeout(() => {
+    debugCopy.textContent = 'Copy'
+    copyFeedbackTimeout = null
+  }, 1_000)
+})
 document.addEventListener('keydown', (event) => {
   if (!isDebugToggleKey(event)) return
   debugEnabled = !debugEnabled
   debugOverlay.hidden = !debugEnabled
-  debugOverlay.setAttribute('aria-hidden', String(!debugEnabled))
   if (debugEnabled) {
     perfMonitor.reset(performance.now())
-    debugOverlay.textContent = 'Collecting performance metrics…'
+    debugMetrics.textContent = 'Collecting performance metrics…'
   }
 })
 soundToggle.addEventListener('click', () => {
