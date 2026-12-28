@@ -66,10 +66,10 @@ describe('hand feedback', () => {
   })
 
   it('classifies control range edges, outside hands, and stale samples', () => {
-    expect(classifyHand(0.2, 0)).toBe('inside')
-    expect(classifyHand(0.8, 0)).toBe('inside')
-    expect(classifyHand(0.19, 0)).toBe('outside')
-    expect(classifyHand(0.81, 0)).toBe('outside')
+    expect(classifyHand(0.1, 0)).toBe('inside')
+    expect(classifyHand(0.9, 0)).toBe('inside')
+    expect(classifyHand(0.09, 0)).toBe('outside')
+    expect(classifyHand(0.91, 0)).toBe('outside')
     expect(classifyHand(0.5, 249)).toBe('inside')
     expect(classifyHand(0.5, 250)).toBe('lost')
     expect(classifyHand(null, 0)).toBe('lost')
@@ -88,7 +88,7 @@ describe('hand feedback', () => {
 })
 
 describe('drawPreview', () => {
-  it('mirrors the existing video, draws 20/80 percent boundaries, skeleton, and palm highlight', () => {
+  it('mirrors the existing video, draws 10/90 percent boundaries, skeleton, and palm highlight', () => {
     const context = makePreviewContext()
     const video = {} as HTMLVideoElement
 
@@ -97,8 +97,10 @@ describe('drawPreview', () => {
     expect(context.translate).toHaveBeenCalledWith(100, 0)
     expect(context.scale).toHaveBeenCalledWith(-1, 1)
     expect(context.drawImage).toHaveBeenCalledWith(video, 0, 0, 100, 50)
-    expect(context.moveTo).toHaveBeenCalledWith(20, 0)
-    expect(context.moveTo).toHaveBeenCalledWith(80, 0)
+    expect(context.fillRect).toHaveBeenNthCalledWith(1, 0, 0, 10, 50)
+    expect(context.fillRect).toHaveBeenNthCalledWith(2, 90, 0, expect.closeTo(10, 5), 50)
+    expect(context.moveTo).toHaveBeenCalledWith(10, 0)
+    expect(context.moveTo).toHaveBeenCalledWith(90, 0)
     expect(context.arc).toHaveBeenCalledOnce()
     expect(context.fillStyle).toBe(PREVIEW_COLORS.inside)
     expect(context.restore).toHaveBeenCalledOnce()

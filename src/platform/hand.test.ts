@@ -127,14 +127,15 @@ describe('packLandmarks', () => {
 
 describe('mirrorToUnit', () => {
   it('mirrors the configured camera range to unit coordinates', () => {
-    expect(mirrorToUnit(0.8)).toBe(0)
+    expect(mirrorToUnit(0.9)).toBe(0)
     expect(mirrorToUnit(0.5)).toBeCloseTo(0.5)
-    expect(mirrorToUnit(0.2)).toBe(1)
+    expect(mirrorToUnit(0.3)).toBeCloseTo(0.75)
+    expect(mirrorToUnit(0.1)).toBe(1)
   })
 
   it('clamps coordinates outside the configured range', () => {
-    expect(mirrorToUnit(1)).toBe(0)
-    expect(mirrorToUnit(0)).toBe(1)
+    expect(mirrorToUnit(0.95)).toBe(0)
+    expect(mirrorToUnit(0.05)).toBe(1)
   })
 })
 
