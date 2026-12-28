@@ -347,35 +347,11 @@ function drawReadyPrompt(context: CanvasRenderingContext2D, progress: number): v
     context.lineCap = 'butt'
   }
 
-  context.beginPath()
-  context.moveTo(295, 247)
-  context.bezierCurveTo(302, 253, 310, 249, 314, 238)
-  context.lineTo(322, 207)
-  context.bezierCurveTo(327, 187, 326, 170, 339, 170)
-  context.bezierCurveTo(351, 170, 353, 182, 349, 201)
-  context.lineTo(344, 225)
-  context.bezierCurveTo(350, 230, 359, 230, 365, 237)
-  context.bezierCurveTo(372, 244, 370, 253, 366, 260)
-  context.bezierCurveTo(372, 268, 369, 277, 364, 283)
-  context.bezierCurveTo(367, 291, 361, 298, 352, 298)
-  context.lineTo(310, 298)
-  context.bezierCurveTo(298, 296, 292, 289, 295, 278)
-  context.bezierCurveTo(286, 270, 287, 259, 295, 252)
-  context.closePath()
-  context.fillStyle = '#f1d8a8'
-  context.strokeStyle = '#8d7964'
-  context.lineWidth = 4
-  context.fill()
-  context.stroke()
-
-  context.beginPath()
-  context.moveTo(300, 270)
-  context.quadraticCurveTo(320, 278, 341, 274)
-  context.moveTo(300, 284)
-  context.quadraticCurveTo(326, 290, 350, 285)
-  context.strokeStyle = '#c99a72'
-  context.lineWidth = 3
-  context.stroke()
+  context.fillStyle = '#2b2620'
+  context.font = '96px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.fillText('👍', centerX, centerY + 6)
 
   drawText(context, 'Thumbs up to start!', centerX, 344, 26)
   drawText(context, 'Hold for 0.5 seconds', centerX, 378, 18)
