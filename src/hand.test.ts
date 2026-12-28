@@ -12,12 +12,15 @@ vi.mock('@mediapipe/tasks-vision', () => ({
 
 import {
   createWorkerHandTracker,
+  createMainThreadHandTracker,
   hasWebGL2,
   inferImageFrame,
   loadHandLandmarker,
   loadPreferredLandmarker,
   mirrorToUnit,
+  packLandmarks,
   palmX,
+  HAND_LANDMARK_COUNT,
   type HandLandmarkerLike,
   type HandWorkerPort,
   type HandWorkerRequest,
@@ -98,6 +101,27 @@ describe('palmX', () => {
   it('returns null when the required landmarks are missing or invalid', () => {
     expect(palmX([{ x: 0 }])).toBeNull()
     expect(palmX(Array.from({ length: 21 }, () => ({ x: Number.NaN })))).toBeNull()
+  })
+})
+
+describe('packLandmarks', () => {
+  it('packs all normalized x/y coordinates into a reusable buffer', () => {
+    const landmarks = Array.from({ length: HAND_LANDMARK_COUNT }, (_, index) => ({ x: index / 21, y: index / 42 }))
+    const buffer = new Float32Array(HAND_LANDMARK_COUNT * 2)
+
+    expect(packLandmarks(landmarks, buffer)).toBe(buffer)
+    expect(Array.from(buffer.slice(0, 6))).toEqual([0, 0, 1 / 21, 1 / 42, 2 / 21, 2 / 42].map(Math.fround))
+    expect(packLandmarks(landmarks, buffer)).toBe(buffer)
+  })
+
+  it('rejects missing, short, or invalid landmark sets', () => {
+    expect(packLandmarks(undefined)).toBeNull()
+    expect(packLandmarks([{ x: 0.5, y: 0.5 }])).toBeNull()
+    expect(packLandmarks(Array.from({ length: HAND_LANDMARK_COUNT }, () => ({ x: 0.5 })))).toBeNull()
+    expect(packLandmarks(Array.from({ length: HAND_LANDMARK_COUNT }, (_, index) => ({
+      x: index === 3 ? Number.NaN : 0.5,
+      y: 0.5,
+    })))).toBeNull()
   })
 })
 
@@ -219,13 +243,14 @@ describe('worker hand tracker', () => {
     expect(request.message).toMatchObject({ type: 'detect', id: 1, timestampMs: 123, frame })
     expect(request.transfer).toEqual([frame])
     expect(tracker.poll()).toBeNull()
-    worker.emit({ type: 'result', id: 999, x: 0.4, durationMs: 2 })
+    worker.emit({ type: 'result', id: 999, x: 0.4, durationMs: 2, landmarks: null })
     expect(tracker.poll()).toBeNull()
     expect(tracker.busy).toBe(true)
 
-    worker.emit({ type: 'result', id: 1, x: 0.75, durationMs: 11.5 })
+    const landmarks = new Float32Array(HAND_LANDMARK_COUNT * 2)
+    worker.emit({ type: 'result', id: 1, x: 0.75, durationMs: 11.5, landmarks })
     expect(tracker.busy).toBe(false)
-    expect(tracker.poll()).toEqual({ x: 0.75, durationMs: 11.5 })
+    expect(tracker.poll()).toEqual({ x: 0.75, durationMs: 11.5, landmarks })
     expect(tracker.poll()).toBeNull()
     tracker.close()
     expect(worker.terminated).toBe(1)
@@ -308,7 +333,7 @@ describe('worker hand tracker', () => {
     tracker.request({} as HTMLVideoElement, 1)
     await Promise.resolve()
     tracker.close()
-    worker.emit({ type: 'result', id: 1, x: 0.5, durationMs: 4 })
+    worker.emit({ type: 'result', id: 1, x: 0.5, durationMs: 4, landmarks: null })
     expect(tracker.poll()).toBeNull()
 
     const controller = new AbortController()
@@ -326,7 +351,7 @@ describe('worker hand tracker', () => {
 describe('worker image inference', () => {
   it('returns normalized coordinates and worker-measured duration while always closing the bitmap', () => {
     const frame = makeBitmap()
-    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5 }))
+    const landmarks = Array.from({ length: HAND_LANDMARK_COUNT }, () => ({ x: 0.5, y: 0.25 }))
     const landmarker: HandLandmarkerLike = {
       detectForVideo: () => ({ landmarks: [landmarks] }),
       close() {},
@@ -336,6 +361,8 @@ describe('worker image inference', () => {
     const result = inferImageFrame(landmarker, frame, 50, () => times.shift()!)
     expect(result.x).toBeCloseTo(0.5)
     expect(result.durationMs).toBe(17)
+    expect(result.landmarks).toHaveLength(HAND_LANDMARK_COUNT * 2)
+    expect(Array.from(result.landmarks!.slice(0, 4))).toEqual([0.5, 0.25, 0.5, 0.25])
     expect(frame.closed).toBe(true)
   })
 
@@ -348,5 +375,29 @@ describe('worker image inference', () => {
 
     expect(() => inferImageFrame(landmarker, frame, 1)).toThrow('detect failed')
     expect(frame.closed).toBe(true)
+  })
+})
+
+describe('main-thread hand tracker', () => {
+  it('reuses one packed landmark buffer across inference results', async () => {
+    const detection = vi.fn()
+      .mockReturnValueOnce({ landmarks: [Array.from({ length: HAND_LANDMARK_COUNT }, () => ({ x: 0.4, y: 0.3 }))] })
+      .mockReturnValueOnce({ landmarks: [Array.from({ length: HAND_LANDMARK_COUNT }, () => ({ x: 0.6, y: 0.7 }))] })
+    const landmarker: HandLandmarkerLike = { detectForVideo: detection, close: vi.fn() }
+    visionMocks.createFromOptions.mockResolvedValue(landmarker)
+    const tracker = await createMainThreadHandTracker()
+
+    tracker.request({} as HTMLVideoElement, 1)
+    const first = tracker.poll()!
+    const buffer = first.landmarks
+    expect(buffer).not.toBeNull()
+
+    tracker.request({} as HTMLVideoElement, 2)
+    const second = tracker.poll()!
+    expect(second.landmarks).toBe(buffer)
+    expect(buffer![0]).toBeCloseTo(0.6)
+    expect(buffer![1]).toBeCloseTo(0.7)
+    tracker.close()
+    expect(landmarker.close).toHaveBeenCalledOnce()
   })
 })

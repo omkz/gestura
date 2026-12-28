@@ -73,7 +73,7 @@ export interface GameState {
 }
 
 const ACQUISITION_MS = 300
-const TRACKING_LOSS_MS = 250
+export const TRACKING_LOSS_MS = 250
 const MAX_SIMULATION_STEP_MS = 100
 
 type TrackingUpdate = Pick<GameState, 'basketCenterX' | 'trackingStatus' | 'acquisitionStartedAt' | 'lastSampleAt'>

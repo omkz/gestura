@@ -12,7 +12,7 @@ import {
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<HandWorkerRequest>) => void) | null
-  postMessage(message: HandWorkerResponse): void
+  postMessage(message: HandWorkerResponse, transfer?: Transferable[]): void
   import(url: string): Promise<{ default?: unknown }>
   ModuleFactory?: unknown
 }
@@ -58,7 +58,14 @@ workerScope.onmessage = async ({ data }): Promise<void> => {
 
   try {
     const result = inferImageFrame(landmarker, frame, timestampMs)
-    workerScope.postMessage({ type: 'result', id, x: result.x, durationMs: result.durationMs })
+    const response: HandWorkerResponse = {
+      type: 'result',
+      id,
+      x: result.x,
+      durationMs: result.durationMs,
+      landmarks: result.landmarks,
+    }
+    workerScope.postMessage(response, result.landmarks ? [result.landmarks.buffer] : [])
   } catch (error) {
     workerScope.postMessage({ type: 'error', id, message: error instanceof Error ? error.message : String(error) })
   }

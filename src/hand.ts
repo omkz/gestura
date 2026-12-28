@@ -1,6 +1,10 @@
 const PALM_LANDMARKS = [0, 5, 9, 13, 17] as const
 
-export type HandLandmark = { x: number }
+export const CONTROL_MIN_X = 0.2
+export const CONTROL_MAX_X = 0.8
+export const HAND_LANDMARK_COUNT = 21
+
+export type HandLandmark = { x: number; y?: number }
 export type HandDelegate = 'GPU' | 'CPU'
 
 export interface HandLandmarkerLike {
@@ -13,6 +17,7 @@ export interface HandLandmarkerLike {
 export interface HandResult {
   x: number | null
   durationMs: number
+  landmarks: Float32Array | null
 }
 
 export interface HandTracker {
@@ -31,7 +36,7 @@ export type HandWorkerRequest =
 export type HandWorkerResponse =
   | { type: 'ready'; delegate?: HandDelegate }
   | { type: 'init-error'; message: string }
-  | { type: 'result'; id: number; x: number | null; durationMs: number }
+  | { type: 'result'; id: number; x: number | null; durationMs: number; landmarks: Float32Array | null }
   | { type: 'error'; id: number; message: string }
 
 export interface HandWorkerPort {
@@ -66,12 +71,28 @@ export function clamp(value: number, min = 0, max = 1): number {
 }
 
 export function mirrorToUnit(x: number): number {
-  return clamp((0.8 - x) / 0.6)
+  return clamp((CONTROL_MAX_X - x) / (CONTROL_MAX_X - CONTROL_MIN_X))
 }
 
 export function unitFromLandmarks(landmarks: readonly HandLandmark[] | undefined): number | null {
   const x = landmarks ? palmX(landmarks) : null
   return x === null ? null : mirrorToUnit(x)
+}
+
+export function packLandmarks(
+  landmarks: readonly HandLandmark[] | undefined,
+  out: Float32Array = new Float32Array(HAND_LANDMARK_COUNT * 2),
+): Float32Array | null {
+  if (!landmarks || landmarks.length < HAND_LANDMARK_COUNT || out.length < HAND_LANDMARK_COUNT * 2) return null
+
+  for (let index = 0; index < HAND_LANDMARK_COUNT; index += 1) {
+    const landmark = landmarks[index]
+    if (!Number.isFinite(landmark.x) || landmark.y === undefined || !Number.isFinite(landmark.y)) return null
+    out[index * 2] = landmark.x
+    out[index * 2 + 1] = landmark.y
+  }
+
+  return out
 }
 
 export async function loadHandLandmarker(
@@ -145,7 +166,12 @@ export function inferImageFrame(
   const startedAt = now()
   try {
     const result = landmarker.detectForVideo(frame, timestampMs)
-    return { x: unitFromLandmarks(result.landmarks[0]), durationMs: now() - startedAt }
+    const landmarks = result.landmarks[0]
+    return {
+      x: unitFromLandmarks(landmarks),
+      durationMs: now() - startedAt,
+      landmarks: packLandmarks(landmarks),
+    }
   } finally {
     frame.close()
   }
@@ -179,7 +205,7 @@ export function createWorkerHandTracker(
     let fatalError: Error | null = null
     let resultReady = false
     let initTimeout: ReturnType<typeof setTimeout> | null = null
-    const result: HandResult = { x: null, durationMs: 0 }
+    const result: HandResult = { x: null, durationMs: 0, landmarks: null }
 
     const clearInitTimeout = (): void => {
       if (initTimeout !== null) clearTimeout(initTimeout)
@@ -285,6 +311,7 @@ export function createWorkerHandTracker(
         busy = false
         result.x = message.x
         result.durationMs = message.durationMs
+        result.landmarks = message.landmarks
         resultReady = true
       }
     }
@@ -330,7 +357,8 @@ export async function createMainThreadHandTracker(signal?: AbortSignal): Promise
 
   let closed = false
   let resultReady = false
-  const result: HandResult = { x: null, durationMs: 0 }
+  const result: HandResult = { x: null, durationMs: 0, landmarks: null }
+  const landmarkBuffer = new Float32Array(HAND_LANDMARK_COUNT * 2)
   const close = (): void => {
     if (closed) return
     closed = true
@@ -349,8 +377,10 @@ export async function createMainThreadHandTracker(signal?: AbortSignal): Promise
       if (closed) return false
       const startedAt = performance.now()
       const detection = landmarker.detectForVideo(video, timestampMs)
-      result.x = unitFromLandmarks(detection.landmarks[0])
+      const landmarks = detection.landmarks[0]
+      result.x = unitFromLandmarks(landmarks)
       result.durationMs = performance.now() - startedAt
+      result.landmarks = packLandmarks(landmarks, landmarkBuffer)
       resultReady = true
       return true
     },

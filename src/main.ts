@@ -9,10 +9,13 @@ import {
   isDebugToggleKey,
   readHeapUsage,
 } from './perf'
+import { classifyHand, drawPreview, isPreviewToggleKey, palmPoint, previewSize, shouldDrawPreview } from './preview'
 import { renderGame } from './render'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#playfield')!
 const context = canvas.getContext('2d')!
+const previewCanvas = document.querySelector<HTMLCanvasElement>('#camera-preview')!
+const previewContext = previewCanvas.getContext('2d')!
 const video = document.querySelector<HTMLVideoElement>('#camera-video')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const retryButton = document.querySelector<HTMLButtonElement>('#retry')!
@@ -45,7 +48,12 @@ let sessionAbortController: AbortController | null = null
 let sessionId = 0
 let animationFrame: number | null = null
 let debugEnabled = false
+let previewEnabled = true
 let copyFeedbackTimeout: number | null = null
+
+function updatePreviewVisibility(): void {
+  previewCanvas.hidden = !previewEnabled || cameraStream === null || video.videoWidth === 0 || video.videoHeight === 0
+}
 
 function updateSoundToggle(): void {
   soundToggle.disabled = !soundPlayer.available
@@ -115,6 +123,8 @@ function stopSession(): void {
   cameraStream = null
   video.pause()
   video.srcObject = null
+  previewCanvas.hidden = true
+  previewContext.clearRect(0, 0, previewCanvas.width, previewCanvas.height)
 }
 
 function failSession(id: number, message: string): void {
@@ -147,6 +157,10 @@ function startRenderLoop(id: number): void {
   let lastVideoTime = -1
   let lastInferenceAt = Number.NEGATIVE_INFINITY
   let lastTimestamp = -1
+  let lastPreviewAt = Number.NEGATIVE_INFINITY
+  let latestLandmarks: Float32Array | null = null
+  let latestLandmarkAt: number | null = null
+  const palmScratch = { x: 0, y: 0 }
 
   const frame = (nowMs: number): void => {
     if (id !== sessionId || tracker === null) return
@@ -156,6 +170,8 @@ function startRenderLoop(id: number): void {
       const result = tracker.poll()
       if (result !== null) {
         if (debugEnabled) perfMonitor.recordInference(result.durationMs)
+        latestLandmarks = result.landmarks
+        latestLandmarkAt = nowMs
         advanceGame(result.x, nowMs)
       } else {
         advanceGame(null, nowMs)
@@ -182,6 +198,22 @@ function startRenderLoop(id: number): void {
 
     renderGame(context, game, renderOptions)
     updateTrackingStatus()
+
+    updatePreviewVisibility()
+    if (previewEnabled && shouldDrawPreview(nowMs, lastPreviewAt) && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      lastPreviewAt = nowMs
+      const size = previewSize(video.videoWidth, video.videoHeight)
+      if (size !== null) {
+        if (previewCanvas.width !== size.width || previewCanvas.height !== size.height) {
+          previewCanvas.width = size.width
+          previewCanvas.height = size.height
+        }
+        const point = palmPoint(latestLandmarks, palmScratch)
+        const ageMs = latestLandmarkAt === null ? Number.POSITIVE_INFINITY : nowMs - latestLandmarkAt
+        const state = classifyHand(point?.x ?? null, ageMs)
+        drawPreview(previewContext, video, latestLandmarks, state, size.width, size.height)
+      }
+    }
 
     if (debugEnabled) {
       perfCounts.eggs = game.eggs.length
@@ -276,6 +308,11 @@ document.addEventListener('keydown', (event) => {
     perfMonitor.reset(performance.now())
     debugMetrics.textContent = 'Collecting performance metrics…'
   }
+})
+document.addEventListener('keydown', (event) => {
+  if (!isPreviewToggleKey(event)) return
+  previewEnabled = !previewEnabled
+  updatePreviewVisibility()
 })
 soundToggle.addEventListener('click', () => {
   if (!soundPlayer.available) return

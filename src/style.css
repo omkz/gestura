@@ -41,6 +41,19 @@ h1 {
   border-radius: 4px;
 }
 
+#camera-preview {
+  display: block;
+  width: min(100%, 200px);
+  height: auto;
+  margin: 12px 0 0 auto;
+  border: 1px solid #6e6a5e;
+  border-radius: 4px;
+}
+
+#camera-preview[hidden] {
+  display: none;
+}
+
 #retry,
 #sound-toggle {
   margin-top: 16px;

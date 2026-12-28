@@ -10,8 +10,9 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | File under `src/` | Responsibility |
 | --- | --- |
 | `main.ts` | Initialize assets and camera, run one animation loop, handle retry and shutdown. |
-| `hand.ts` | Manage worker/main-thread inference, transferable frame requests, and normalized hand coordinates. |
-| `hand.worker.ts` | Load local MediaPipe assets and infer on transferred `ImageBitmap` frames off the main thread. |
+| `hand.ts` | Manage worker/main-thread inference, transferable frame requests, and normalized hand coordinates and landmarks. |
+| `hand.worker.ts` | Load local MediaPipe assets, infer on transferred `ImageBitmap` frames, and transfer compact landmarks off the main thread. |
+| `preview.ts` | Draw the local mirrored camera preview and hand-control feedback without running inference. |
 | `game.ts` | Advance session state, basket, eggs and score from elapsed time and input. No browser dependencies. |
 | `pattern.ts` | Generate the shared seeded drop sequence, object mix and difficulty settings. |
 | `render.ts` | Draw the current state, prompts and feedback without changing gameplay; bound particles and respect reduced-motion preferences. |
@@ -21,9 +22,10 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 ## Camera and controls
 
 1. Request video only. Use a hidden video element and process frames locally. Never record, upload or persist frames. Show a retry action if permission is denied, the camera disconnects or model loading fails.
-2. Configure Hand Landmarker with `runningMode: "VIDEO"` and `numHands: 1`. Run inference in a Vite module worker and transfer fresh frames as `ImageBitmap`s; allow only one request in flight and skip frames while busy. Keep inference capped at 20 Hz with increasing timestamps while Canvas rendering and gameplay continue on the main thread. Measure inference duration in the worker and return it with normalized hand coordinates. Resolve the module WASM loader and binary through Vite `?url` asset imports so worker assets remain local and work in development and production. Prefer the GPU delegate when an `OffscreenCanvas` WebGL2 probe succeeds, retry with CPU inside the worker if GPU initialization fails, and use main-thread CPU inference if worker initialization fails. Report the active inference mode and selected delegate in the debug overlay, and terminate workers on shutdown or camera restart.
+2. Configure Hand Landmarker with `runningMode: "VIDEO"` and `numHands: 1`. Run inference in a Vite module worker and transfer fresh frames as `ImageBitmap`s; allow only one request in flight and skip frames while busy. Keep inference capped at 20 Hz with increasing timestamps while Canvas rendering and gameplay continue on the main thread. Measure inference duration in the worker and return it with normalized hand coordinates and compact landmark coordinates. Resolve the module WASM loader and binary through Vite `?url` asset imports so worker assets remain local and work in development and production. Prefer the GPU delegate when an `OffscreenCanvas` WebGL2 probe succeeds, retry with CPU inside the worker if GPU initialization fails, and use main-thread CPU inference if worker initialization fails. Report the active inference mode and selected delegate in the debug overlay, and terminate workers on shutdown or camera restart.
 3. Average the raw x coordinates of the wrist and four knuckles (0, 5, 9, 13, 17). Mirror once using `u = clamp((0.8 - x) / 0.6, 0, 1)`. Map 0–1 between the basket's leftmost and rightmost legal centers. Keep the basket fully visible.
 4. Start practice after 300 ms of continuous detection. Treat 250 ms without a valid sample as tracking loss. Clear old samples on reset.
+5. Show a mirrored webcam preview no wider than 200 px at the lower right below the playfield. Draw the existing hand landmarks, a highlighted palm control point, and boundaries for the 20%–80% control range; color feedback green inside, yellow outside and red after tracking loss. Toggle it with `V`, cap preview drawing at 15 FPS, and reuse the camera stream and inference results without recording or uploading frames.
 
 ## Round and clocks
 
