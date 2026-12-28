@@ -12,6 +12,7 @@ export interface PerfCounts {
   audioVoices: number
   heapUsedBytes: number | null
   inferenceMode: string | null
+  inferenceDelegate: string | null
 }
 
 export interface PerfSnapshot extends PerfCounts {
@@ -108,6 +109,7 @@ export function createPerfMonitor(options: PerfMonitorOptions = {}): PerfMonitor
     audioVoices: 0,
     heapUsedBytes: null,
     inferenceMode: null,
+    inferenceDelegate: null,
   }
 
   let lastReportAt = 0
@@ -149,6 +151,7 @@ export function createPerfMonitor(options: PerfMonitorOptions = {}): PerfMonitor
       snapshot.audioVoices = counts.audioVoices
       snapshot.heapUsedBytes = counts.heapUsedBytes
       snapshot.inferenceMode = counts.inferenceMode
+      snapshot.inferenceDelegate = counts.inferenceDelegate
 
       lastReportAt = nowMs
       frameCount = 0
@@ -181,6 +184,7 @@ export function formatPerfSnapshot(snapshot: PerfSnapshot): string {
     `Frame time: avg ${formatValue(snapshot.frameAverageMs)} ms / p95 ${formatValue(snapshot.frameP95Ms)} ms`,
     `Eggs: ${snapshot.eggs}  Effects: ${snapshot.effects}  Audio voices: ${snapshot.audioVoices}`,
     `Inference mode: ${snapshot.inferenceMode ?? 'n/a'}`,
+    `Inference delegate: ${snapshot.inferenceDelegate ?? 'n/a'}`,
     `JS heap: ${heap}`,
   ].join('\n')
 }

@@ -1,6 +1,7 @@
 const PALM_LANDMARKS = [0, 5, 9, 13, 17] as const
 
 export type HandLandmark = { x: number }
+export type HandDelegate = 'GPU' | 'CPU'
 
 export interface HandLandmarkerLike {
   detectForVideo(frame: HTMLVideoElement | ImageBitmap, timestampMs: number): {
@@ -16,6 +17,7 @@ export interface HandResult {
 
 export interface HandTracker {
   readonly mode: 'worker' | 'main'
+  readonly delegate: HandDelegate
   readonly busy: boolean
   request(video: HTMLVideoElement, timestampMs: number): boolean
   poll(): HandResult | null
@@ -27,7 +29,7 @@ export type HandWorkerRequest =
   | { type: 'detect'; id: number; frame: ImageBitmap; timestampMs: number }
 
 export type HandWorkerResponse =
-  | { type: 'ready' }
+  | { type: 'ready'; delegate?: HandDelegate }
   | { type: 'init-error'; message: string }
   | { type: 'result'; id: number; x: number | null; durationMs: number }
   | { type: 'error'; id: number; message: string }
@@ -75,14 +77,63 @@ export function unitFromLandmarks(landmarks: readonly HandLandmark[] | undefined
 export async function loadHandLandmarker(
   useModule: boolean,
   wasmFileset?: { wasmLoaderPath: string; wasmBinaryPath: string },
+  delegate: HandDelegate = 'CPU',
 ): Promise<HandLandmarkerLike> {
   const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision')
   const vision = wasmFileset ?? await FilesetResolver.forVisionTasks('/mediapipe/wasm', useModule)
   return HandLandmarker.createFromOptions(vision, {
-    baseOptions: { modelAssetPath: '/models/hand_landmarker.task' },
+    baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate },
     runningMode: 'VIDEO',
     numHands: 1,
   })
+}
+
+interface WebGL2ProbeContext {
+  isContextLost(): boolean
+  getExtension(name: 'WEBGL_lose_context'): { loseContext(): void } | null
+}
+
+interface WebGL2ProbeCanvas {
+  getContext(contextId: 'webgl2'): WebGL2ProbeContext | null
+}
+
+export function hasWebGL2(createCanvas?: () => WebGL2ProbeCanvas): boolean {
+  if (!createCanvas && typeof OffscreenCanvas === 'undefined') return false
+
+  let context: WebGL2ProbeContext | null = null
+  try {
+    const canvas = createCanvas ? createCanvas() : new OffscreenCanvas(1, 1)
+    context = canvas.getContext('webgl2')
+    return context !== null && !context.isContextLost()
+  } catch {
+    return false
+  } finally {
+    try {
+      context?.getExtension('WEBGL_lose_context')?.loseContext()
+    } catch {
+      // Releasing the probe context is best-effort; it must not block CPU fallback.
+    }
+  }
+}
+
+export interface PreferredHandLandmarker {
+  landmarker: HandLandmarkerLike
+  delegate: HandDelegate
+}
+
+export async function loadPreferredLandmarker(
+  load: (delegate: HandDelegate) => Promise<HandLandmarkerLike>,
+  webgl2Available: boolean,
+): Promise<PreferredHandLandmarker> {
+  if (webgl2Available) {
+    try {
+      return { landmarker: await load('GPU'), delegate: 'GPU' }
+    } catch (error) {
+      console.warn('MediaPipe GPU initialization failed; falling back to CPU.', error)
+    }
+  }
+
+  return { landmarker: await load('CPU'), delegate: 'CPU' }
 }
 
 export function inferImageFrame(
@@ -122,6 +173,7 @@ export function createWorkerHandTracker(
     let initialized = false
     let closed = false
     let busy = false
+    let delegate: HandDelegate = 'CPU'
     let nextId = 0
     let pendingId: number | null = null
     let fatalError: Error | null = null
@@ -163,6 +215,9 @@ export function createWorkerHandTracker(
 
     const tracker: HandTracker = {
       mode: 'worker',
+      get delegate() {
+        return delegate
+      },
       get busy() {
         return busy
       },
@@ -211,6 +266,7 @@ export function createWorkerHandTracker(
       const message = event.data
       if (!initialized) {
         if (message.type === 'ready') {
+          delegate = message.delegate ?? 'CPU'
           initialized = true
           clearInitTimeout()
           resolve(tracker)
@@ -255,7 +311,7 @@ export function createWorkerHandTracker(
     worker.addEventListener('message', onMessage)
     worker.addEventListener('error', onWorkerError)
     signal?.addEventListener('abort', onAbort, { once: true })
-    initTimeout = setTimeout(() => failInitialization(new Error('Hand tracking worker initialization timed out.')), options.initTimeoutMs ?? 10_000)
+    initTimeout = setTimeout(() => failInitialization(new Error('Hand tracking worker initialization timed out.')), options.initTimeoutMs ?? 20_000)
 
     try {
       worker.postMessage({ type: 'init' })
@@ -285,6 +341,7 @@ export async function createMainThreadHandTracker(signal?: AbortSignal): Promise
 
   return {
     mode: 'main',
+    delegate: 'CPU',
     get busy() {
       return false
     },

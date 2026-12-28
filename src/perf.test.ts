@@ -15,6 +15,7 @@ const counts: PerfCounts = {
   audioVoices: 3,
   heapUsedBytes: 2 * 1024 * 1024,
   inferenceMode: 'Worker',
+  inferenceDelegate: 'GPU',
 }
 
 describe('rolling performance samples', () => {
@@ -106,15 +107,19 @@ describe('performance display helpers', () => {
       audioVoices: 0,
       heapUsedBytes: null,
       inferenceMode: null,
+      inferenceDelegate: null,
     })!
     const text = formatPerfSnapshot(snapshot)
     expect(text).toContain('Render FPS: 0.0')
     expect(text).toContain('MediaPipe inference: avg n/a ms / p95 n/a ms')
     expect(text).toContain('Inference mode: n/a')
+    expect(text).toContain('Inference delegate: n/a')
     expect(text).toContain('JS heap: n/a')
 
     expect(formatPerfSnapshot({ ...snapshot, inferenceMode: 'Worker' })).toContain('Inference mode: Worker')
     expect(formatPerfSnapshot({ ...snapshot, inferenceMode: 'Main Thread' })).toContain('Inference mode: Main Thread')
+    expect(formatPerfSnapshot({ ...snapshot, inferenceDelegate: 'GPU' })).toContain('Inference delegate: GPU')
+    expect(formatPerfSnapshot({ ...snapshot, inferenceDelegate: 'CPU' })).toContain('Inference delegate: CPU')
   })
 
   it('copies current metrics and reports unavailable or failed clipboard writes', async () => {

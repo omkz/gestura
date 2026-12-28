@@ -12,8 +12,10 @@ vi.mock('@mediapipe/tasks-vision', () => ({
 
 import {
   createWorkerHandTracker,
+  hasWebGL2,
   inferImageFrame,
   loadHandLandmarker,
+  loadPreferredLandmarker,
   mirrorToUnit,
   palmX,
   type HandLandmarkerLike,
@@ -113,7 +115,7 @@ describe('mirrorToUnit', () => {
 })
 
 describe('loadHandLandmarker', () => {
-  it('uses the supplied local module WASM asset URLs', async () => {
+  it('uses the supplied local module WASM asset URLs and requested delegate', async () => {
     const fileset = {
       wasmLoaderPath: '/assets/vision_wasm_module_internal-loader.js',
       wasmBinaryPath: '/assets/vision_wasm_module_internal-binary.wasm',
@@ -121,14 +123,68 @@ describe('loadHandLandmarker', () => {
     const landmarker = { detectForVideo: vi.fn(), close: vi.fn() }
     visionMocks.createFromOptions.mockResolvedValue(landmarker)
 
-    await loadHandLandmarker(true, fileset)
+    await loadHandLandmarker(true, fileset, 'GPU')
 
     expect(visionMocks.forVisionTasks).not.toHaveBeenCalled()
     expect(visionMocks.createFromOptions).toHaveBeenCalledWith(fileset, {
-      baseOptions: { modelAssetPath: '/models/hand_landmarker.task' },
+      baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate: 'GPU' },
       runningMode: 'VIDEO',
       numHands: 1,
     })
+  })
+})
+
+describe('GPU availability and delegate fallback', () => {
+  it('detects WebGL2 with an OffscreenCanvas probe and releases its context', () => {
+    const loseContext = vi.fn()
+    const context = {
+      isContextLost: vi.fn(() => false),
+      getExtension: vi.fn(() => ({ loseContext })),
+    }
+    const getContext = vi.fn(() => context)
+
+    expect(hasWebGL2(() => ({ getContext }))).toBe(true)
+    expect(getContext).toHaveBeenCalledWith('webgl2')
+    expect(loseContext).toHaveBeenCalledOnce()
+  })
+
+  it('rejects missing, lost, or throwing WebGL2 probes', () => {
+    expect(hasWebGL2(() => ({ getContext: () => null }))).toBe(false)
+    expect(hasWebGL2(() => ({
+      getContext: () => ({
+        isContextLost: () => true,
+        getExtension: () => null,
+      }),
+    }))).toBe(false)
+    expect(hasWebGL2(() => { throw new Error('unavailable') })).toBe(false)
+  })
+
+  it('uses GPU when available and retries initialization with CPU after a GPU failure', async () => {
+    const landmarker = { detectForVideo: vi.fn(), close: vi.fn() } as unknown as HandLandmarkerLike
+    const gpuLoad = vi.fn().mockResolvedValue(landmarker)
+    await expect(loadPreferredLandmarker(gpuLoad, true)).resolves.toEqual({ landmarker, delegate: 'GPU' })
+    expect(gpuLoad).toHaveBeenCalledExactlyOnceWith('GPU')
+
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const cpuLoad = vi.fn()
+      .mockRejectedValueOnce(new Error('GPU unavailable'))
+      .mockResolvedValueOnce(landmarker)
+    await expect(loadPreferredLandmarker(cpuLoad, true)).resolves.toEqual({ landmarker, delegate: 'CPU' })
+    expect(cpuLoad.mock.calls).toEqual([['GPU'], ['CPU']])
+    expect(warning).toHaveBeenCalledOnce()
+    warning.mockRestore()
+  })
+
+  it('uses only CPU when WebGL2 is unavailable and propagates CPU initialization failures', async () => {
+    const landmarker = { detectForVideo: vi.fn(), close: vi.fn() } as unknown as HandLandmarkerLike
+    const loadCpu = vi.fn().mockResolvedValue(landmarker)
+    await expect(loadPreferredLandmarker(loadCpu, false)).resolves.toEqual({ landmarker, delegate: 'CPU' })
+    expect(loadCpu).toHaveBeenCalledExactlyOnceWith('CPU')
+
+    await expect(loadPreferredLandmarker(
+      vi.fn().mockRejectedValue(new Error('CPU unavailable')),
+      false,
+    )).rejects.toThrow('CPU unavailable')
   })
 })
 
@@ -147,11 +203,12 @@ describe('worker hand tracker', () => {
       },
     )
     expect(worker.posted[0].message).toEqual({ type: 'init' })
-    worker.emit({ type: 'ready' })
+    worker.emit({ type: 'ready', delegate: 'GPU' })
     const tracker = await trackerPromise
     const video = {} as HTMLVideoElement
 
     expect(tracker.mode).toBe('worker')
+    expect(tracker.delegate).toBe('GPU')
     expect(tracker.request(video, 123)).toBe(true)
     expect(tracker.busy).toBe(true)
     expect(tracker.request(video, 124)).toBe(false)
@@ -215,6 +272,7 @@ describe('worker hand tracker', () => {
     )
     worker.emit({ type: 'ready' })
     const tracker = await trackerPromise
+    expect(tracker.delegate).toBe('CPU')
     tracker.request({} as HTMLVideoElement, 1)
     tracker.close()
 

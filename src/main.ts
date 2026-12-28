@@ -31,6 +31,7 @@ const perfCounts = {
   audioVoices: 0,
   heapUsedBytes: null as number | null,
   inferenceMode: null as string | null,
+  inferenceDelegate: null as string | null,
 }
 
 motionPreference.addEventListener('change', (event) => {
@@ -187,6 +188,7 @@ function startRenderLoop(id: number): void {
       perfCounts.effects = game.effects.length
       perfCounts.audioVoices = soundPlayer.activeVoiceCount
       perfCounts.inferenceMode = tracker.mode === 'worker' ? 'Worker' : 'Main Thread'
+      perfCounts.inferenceDelegate = tracker.delegate
       perfCounts.heapUsedBytes = readHeapUsage(
         performance as Performance & { memory?: { usedJSHeapSize?: number } },
       )
