@@ -103,7 +103,7 @@ When an object's center crosses the basket rim from above, interpolate the baske
 
 ## Bug Hunter targets and scoring
 
-Start with one ordinary bug at a time. Generate the same sequence of positions for every player. Keep the full 36 px radius inside the 640 × 480 playfield and clear of the score and timer. Draw a shrinking ring from the time remaining on the two-second target clock. Wait 150 ms of play time after a hit or escape before spawning the next bug.
+Start with one ordinary bug at a time. Generate the same sequence of positions for every player. Keep consecutive targets 96–320 logical px apart, including the wraparound, and keep the full 36 px radius inside the 640 × 480 playfield and clear of the score and timer. Draw a shrinking ring from the time remaining on the two-second target clock. Wait 150 ms of play time after a hit or escape before spawning the next bug.
 
 ### Hit detection
 

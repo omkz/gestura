@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BUG_HUNTER_SEED,
   createTargetPattern,
   DEFAULT_TARGET_PATTERN,
+  MAX_TARGET_DISTANCE,
+  MIN_TARGET_DISTANCE,
   practicePosition,
   targetPositionAt,
+  TARGET_POSITION_COUNT,
 } from './pattern'
 import { TARGET_RADIUS, WORLD_HEIGHT, WORLD_WIDTH } from './game'
 
@@ -14,14 +18,15 @@ describe('Bug Hunter target pattern', () => {
 
     expect(first).toEqual(repeated)
     expect(createTargetPattern(1235)).not.toEqual(first)
+    expect(first.positions).toHaveLength(TARGET_POSITION_COUNT)
     expect(targetPositionAt(first, first.positions.length)).toEqual(first.positions[0])
-    expect(DEFAULT_TARGET_PATTERN).toEqual(createTargetPattern())
+    expect(DEFAULT_TARGET_PATTERN).toEqual(createTargetPattern(BUG_HUNTER_SEED))
   })
 
-  it('keeps target circles inside the playfield, clear of the HUD, and separated', () => {
-    const minimumDistance = TARGET_RADIUS * 2 + 24
-    for (const seed of [1, 123, 4567, 0xabcdef]) {
+  it('keeps all consecutive target distances within range, including pattern wraparound', () => {
+    for (let seed = 0; seed < 32; seed += 1) {
       const { positions } = createTargetPattern(seed)
+      expect(positions).toHaveLength(TARGET_POSITION_COUNT)
       for (let index = 0; index < positions.length; index += 1) {
         const point = positions[index]!
         expect(point.x).toBeGreaterThanOrEqual(TARGET_RADIUS)
@@ -29,8 +34,11 @@ describe('Bug Hunter target pattern', () => {
         expect(point.y).toBeGreaterThanOrEqual(88)
         expect(point.y).toBeLessThanOrEqual(WORLD_HEIGHT - TARGET_RADIUS)
         const next = positions[(index + 1) % positions.length]!
-        expect(Math.hypot(point.x - next.x, point.y - next.y)).toBeGreaterThanOrEqual(minimumDistance)
+        const distance = Math.hypot(point.x - next.x, point.y - next.y)
+        expect(distance).toBeGreaterThanOrEqual(MIN_TARGET_DISTANCE)
+        expect(distance).toBeLessThanOrEqual(MAX_TARGET_DISTANCE)
       }
+      expect(createTargetPattern(seed)).toEqual({ positions })
     }
   })
 
