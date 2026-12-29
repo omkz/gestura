@@ -261,7 +261,10 @@ function startRenderLoop(id: number): void {
     try {
       const result = tracker.poll()
       if (result !== null) {
-        if (debugEnabled) perfMonitor.recordInference(result.durationMs)
+        if (debugEnabled) {
+          perfMonitor.recordInference(result.durationMs)
+          perfMonitor.recordHandResult(nowMs, result.landmarks !== null)
+        }
         latestLandmarks = result.landmarks
         latestLandmarkAt = nowMs
         handInputScratch.palm = result.x
@@ -283,6 +286,7 @@ function startRenderLoop(id: number): void {
       ) {
         const timestamp = Math.max(nowMs, lastTimestamp + 1)
         if (tracker.request(video, timestamp)) {
+          if (debugEnabled) perfMonitor.recordRequest(nowMs)
           lastVideoTime = video.currentTime
           lastInferenceAt = nowMs
           lastTimestamp = timestamp

@@ -92,6 +92,100 @@ describe('performance monitor', () => {
     expect(snapshot.inferenceAverageMs).toBeNaN()
     expect(snapshot.frameAverageMs).toBeNaN()
   })
+
+  it('counts completed results and valid detections without treating render frames as missing results', () => {
+    const monitor = createPerfMonitor()
+    monitor.reset(0)
+    monitor.recordFrame(0)
+    monitor.recordInference(8)
+    monitor.recordHandResult(100, true)
+    monitor.recordFrame(250)
+    monitor.recordFrame(500)
+    monitor.recordInference(12)
+    monitor.recordHandResult(600, false)
+
+    const snapshot = monitor.report(1_000, counts)!
+    expect(snapshot.inferenceFps).toBe(2)
+    expect(snapshot.validTrackingFps).toBe(1)
+    expect(snapshot.detectionRate).toBe(50)
+    expect(snapshot.trackingLossCount).toBe(1)
+    expect(snapshot.longestTrackingLossMs).toBe(900)
+  })
+
+  it('limits tracking metrics to the latest ten seconds', () => {
+    const monitor = createPerfMonitor()
+    monitor.reset(0)
+    monitor.recordInference(4)
+    monitor.recordHandResult(100, true)
+    monitor.recordInference(5)
+    monitor.recordHandResult(500, false)
+    monitor.recordInference(6)
+    monitor.recordHandResult(1_001, false)
+
+    const snapshot = monitor.report(10_501, counts)!
+    expect(snapshot.inferenceFps).toBeCloseTo(0.1)
+    expect(snapshot.validTrackingFps).toBe(0)
+    expect(snapshot.detectionRate).toBe(0)
+  })
+
+  it('counts each loss once, tracks its longest duration, and ignores sub-threshold gaps', () => {
+    const monitor = createPerfMonitor({ intervalMs: 1 })
+    monitor.reset(0)
+    monitor.recordHandResult(1_000, true)
+    expect(monitor.report(1_249, counts)!.trackingLossCount).toBe(0)
+    expect(monitor.report(1_250, counts)!.longestTrackingLossMs).toBe(250)
+
+    monitor.recordHandResult(1_300, true)
+    expect(monitor.report(1_300, counts)!.trackingLossCount).toBe(1)
+    expect(monitor.report(1_549, counts)!.trackingLossCount).toBe(1)
+    const ongoingLoss = monitor.report(1_550, counts)!
+    expect(ongoingLoss.trackingLossCount).toBe(2)
+    expect(ongoingLoss.longestTrackingLossMs).toBe(300)
+    monitor.recordHandResult(1_650, true)
+    const recovered = monitor.report(1_650, counts)!
+    expect(recovered.trackingLossCount).toBe(2)
+    expect(recovered.longestTrackingLossMs).toBe(350)
+
+    for (let time = 1_850; time <= 11_650; time += 200) {
+      monitor.recordHandResult(time, true)
+    }
+    const expiredLosses = monitor.report(11_651, counts)!
+    expect(expiredLosses.trackingLossCount).toBe(0)
+    expect(expiredLosses.longestTrackingLossMs).toBe(0)
+  })
+
+  it('measures request-to-consumption latency and ignores results without a request', () => {
+    const monitor = createPerfMonitor()
+    monitor.reset(0)
+    monitor.recordRequest(100)
+    monitor.recordHandResult(150, true)
+    monitor.recordHandResult(200, false)
+    monitor.recordRequest(300)
+    monitor.recordHandResult(450, true)
+
+    const snapshot = monitor.report(500, counts)!
+    expect(snapshot.inputLatencyAverageMs).toBe(100)
+    expect(snapshot.inputLatencyP95Ms).toBe(150)
+  })
+
+  it('clears tracking samples, loss state, and pending requests on reset', () => {
+    const monitor = createPerfMonitor()
+    monitor.reset(0)
+    monitor.recordRequest(100)
+    monitor.recordHandResult(150, true)
+    monitor.recordRequest(200)
+    monitor.reset(1_000)
+    monitor.recordHandResult(1_250, true)
+
+    const snapshot = monitor.report(1_500, counts)!
+    expect(snapshot.inferenceFps).toBe(2)
+    expect(snapshot.validTrackingFps).toBe(2)
+    expect(snapshot.detectionRate).toBe(100)
+    expect(snapshot.trackingLossCount).toBe(1)
+    expect(snapshot.longestTrackingLossMs).toBe(250)
+    expect(snapshot.inputLatencyAverageMs).toBeNaN()
+    expect(snapshot.inputLatencyP95Ms).toBeNaN()
+  })
 })
 
 describe('performance display helpers', () => {
@@ -113,6 +207,12 @@ describe('performance display helpers', () => {
     })!
     const text = formatPerfSnapshot(snapshot)
     expect(text).toContain('Render FPS: 0.0')
+    expect(text).toContain('Inference FPS: 0.0')
+    expect(text).toContain('Valid tracking FPS: 0.0')
+    expect(text).toContain('Detection rate: n/a')
+    expect(text).toContain('Tracking losses: 0')
+    expect(text).toContain('Longest tracking loss: 0.0 ms')
+    expect(text).toContain('Input latency: avg n/a ms / p95 n/a ms')
     expect(text).toContain('MediaPipe inference: avg n/a ms / p95 n/a ms')
     expect(text).toContain('Inference mode: n/a')
     expect(text).toContain('Inference delegate: n/a')

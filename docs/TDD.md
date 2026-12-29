@@ -90,7 +90,7 @@ Synthesize catch, miss, countdown, ticking and round-end effects locally with th
 
 ## Performance overlay
 
-Press `D` to show or hide the opt-in debug overlay. It refreshes every 500 ms with render and hand-tracking rates, average and p95 inference/frame times, the active mini-game's object/effect counts and audio voice count, JS heap usage where supported, the active inference mode (`Worker` or `Main Thread`), and the selected delegate (`GPU` or `CPU`). Keep samples in bounded rolling buffers and do not couple monitoring to game state transitions.
+Press `D` to show or hide the opt-in debug overlay. It refreshes every 500 ms with render and hand-tracking rates, completed-inference FPS, valid-tracking FPS, detection rate, tracking-loss count and longest loss, average and p95 input latency, average and p95 inference/frame times, the active mini-game's object/effect counts and audio voice count, JS heap usage where supported, the active inference mode (`Worker` or `Main Thread`), and the selected delegate (`GPU` or `CPU`). Calculate inference, tracking, detection and loss metrics over a 10-second rolling window, distinguishing completed results without a hand from render frames with no new result. Keep samples in bounded rolling buffers and do not couple monitoring to game state transitions; monitoring remains off by default.
 Use the overlay's Copy button to copy the currently displayed metrics. Report success briefly and continue live updates.
 
 ## Egg Rush drops and scoring
