@@ -112,7 +112,7 @@ function drawHud(context: CanvasRenderingContext2D, state: GameState): void {
     drawText(context, 'Practice', WORLD_WIDTH / 2, 28, 19)
     return
   }
-  if (state.phase !== 'play' && state.phase !== 'paused' && state.phase !== 'resuming') return
+  if (state.phase !== 'play') return
   drawText(context, `Score ${state.score}`, 94, 28, 18)
   drawText(context, `${Math.ceil(remainingPlayMs(state) / 1_000)}s`, WORLD_WIDTH / 2, 28, 21)
   drawText(context, `Streak ${state.streak}`, WORLD_WIDTH - 100, 28, 18)
@@ -159,12 +159,6 @@ export function renderGame(context: CanvasRenderingContext2D, state: GameState):
       drawOverlay(context, String(Math.max(1, Math.ceil(phaseRemainingMs(state) / 1_000))), 'Get ready!')
     } else if (state.phase === 'play') {
       drawTarget(context, state)
-    } else if (state.phase === 'paused') {
-      drawTarget(context, state)
-      drawOverlay(context, 'Raise one hand to continue', 'The round is paused')
-    } else if (state.phase === 'resuming') {
-      drawTarget(context, state)
-      drawOverlay(context, String(Math.max(1, Math.ceil(phaseRemainingMs(state) / 1_000))), 'Get back into position')
     } else {
       drawOverlay(context, 'Round complete!', `Score ${state.score}  ·  Catches ${state.catches}`)
       drawText(context, `Longest streak ${state.longestStreak}`, WORLD_WIDTH / 2, 300, 18, '#625a4f')

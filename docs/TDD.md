@@ -2,7 +2,7 @@
 
 **v0.2 · Single-player browser prototype**
 
-Egg Rush and Bug Hunter's first gameplay loop are implemented. Bug Hunter uses the existing fingertip tracking and activation services for its practice, timed round, pause/resume and results flow. The [game design document](GDD.md) defines the rules for both games.
+Egg Rush and Bug Hunter's first gameplay loop are implemented. Both games keep active gameplay running during tracking loss while preserving tracking-loss behavior during practice and the initial countdown. The [game design document](GDD.md) defines the rules for both games.
 
 ## Runtime and ownership
 
@@ -78,11 +78,11 @@ Open the compact settings panel from the gear. Sound reflects the persisted mute
 | --- | --- |
 | Ready | Show “Thumbs up to start!” and a progress ring. Hold a thumbs-up with either hand for 500 ms to start practice. Reset progress on a fresh non-matching sample or tracking loss. |
 | Practice | Drop one slow egg at a time in Egg Rush. In Bug Hunter, place one stationary bug away from the crosshair with no expiry. The first catch or hit starts a three-second countdown and earns no points. |
-| Play | Start with zero points and cleared counters. Advance only active play time. Stop scoring at 60 seconds. |
-| Tracking lost | Freeze the clock, objects and spawn timers. Show “Raise one hand to continue.” After tracking stabilizes, allow two seconds to reposition. Reset after ten seconds without a hand. |
+| Play | Start with zero points and cleared counters. Advance the clock, objects and spawn timers regardless of tracking. Stop scoring at 60 seconds. |
+| Tracking lost during play | Do not pause or reset. Hold the Egg Rush basket at its last valid position; hide the Bug Hunter crosshair. Restore control on the next valid sample without a collision sweep across the gap. |
 | Results | Show points and catches for five seconds. Include the longest streak in Bug Hunter. Reset to Ready for the next player. |
 
-Use a monotonic clock. On tracking loss during practice or the initial countdown, return to Ready. If tracking fails during the resume countdown, pause again. Never apply paused time as a simulation step.
+Use a monotonic clock. On tracking loss during practice or the initial countdown, return to Ready. Settings pauses gameplay through the shared adjusted clock; tracking loss never pauses or resets an active round.
 
 ## Audio
 
@@ -111,7 +111,7 @@ Camera samples arrive less often than render frames. A fast sweep can cross a bu
 
 1. On each fresh valid sample, test the segment between the previous and current crosshair centers against the target circle. Count a hit if the closest point on the segment is within the radius. If the points coincide, test the current point directly.
 2. Only test movement during the current target's lifetime. If the cursor is already inside at spawn, wait for it to leave and re-enter. Never carry a sweep across a target change.
-3. Discard the previous point on missing hand data, tracking loss, pause or reset. Use the first point after a break as a new baseline. Reacquiring a hand cannot score.
+3. Discard the previous point on missing hand data, tracking loss or reset. Use the first point after a break as a new baseline. Reacquiring a hand cannot score from a sweep across the gap.
 4. Resolve each target once. At expiry the bug escapes. At the round cutoff freeze the score. A render frame without a new camera result can advance clocks but cannot cause a hit.
 
 In timed play, an ordinary hit adds 10 points and increments the catch count and streak. Update the longest streak before clearing the target. An escape resets the current streak. Streaks do not multiply points.
@@ -122,7 +122,7 @@ After the first playtest, introduce golden bugs and bombs from ten seconds onwar
 
 Bundle the model and matching WASM runtime under `public/`. Pin dependencies and serve the built `dist/` directory on localhost. Use local assets throughout, including module-compatible WASM for the worker. Stop camera tracks, close the detector, and terminate the worker on shutdown.
 
-- **Shared tests.** Cover both hands, gesture rotation, interrupted holds, timing boundaries, pause and resume, the 60-second cutoff and consecutive resets.
+- **Shared tests.** Cover both hands, gesture rotation, interrupted holds, timing boundaries, manual Settings pause and resume, tracking loss and recovery, the 60-second cutoff and consecutive resets.
 - **Egg Rush.** Check palm mapping, seeded drops, object mix, reachable moves, fast rim crossings, misses, practice and the score floor.
 - **Bug Hunter.** Check all four corners, clamping and the center point. Test a fast sweep, a near miss, repeated samples, spawn overlap, expiry, streaks and tracking recovery. A sweep from (260, 240) to (380, 240) across a bug centered at (320, 240) should award exactly 10 points.
 - **Booth test.** Disconnect Wi-Fi, start the local build with a cold browser cache and play three consecutive rounds. Try each hand seated and standing. Check camera recovery and player handoff. Compare render FPS, tracking FPS and p95 inference time on the same laptop with the preview on and off.

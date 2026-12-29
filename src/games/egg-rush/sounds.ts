@@ -13,7 +13,7 @@ export function collectEggRushSoundEvents(previous: GameState, next: GameState, 
     }
   }
 
-  if (next.phase === 'countdown' || next.phase === 'resuming') {
+  if (next.phase === 'countdown') {
     const previousSecond = previous.phase === next.phase
       ? Math.ceil(phaseRemainingMs(previous) / 1_000)
       : 0
@@ -21,7 +21,7 @@ export function collectEggRushSoundEvents(previous: GameState, next: GameState, 
     if (nextSecond >= 1 && nextSecond <= 3 && nextSecond !== previousSecond) out.push('beep')
   }
 
-  if (next.phase === 'play' && (previous.phase === 'countdown' || previous.phase === 'resuming')) {
+  if (next.phase === 'play' && previous.phase === 'countdown') {
     out.push('start')
   }
 

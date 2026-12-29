@@ -2,6 +2,7 @@ import { clamp, CONTROL_MAX_X, CONTROL_MIN_X } from '../../platform/hand'
 import type { HandInput, Point2D } from '../../platform/mini-game'
 import {
   ACTIVATION_HOLD_MS,
+  TRACKING_LOSS_MS,
   updateActivation,
   updateTrackingStatus,
   type TrackingStatus,
@@ -21,13 +22,11 @@ export const TARGET_LIFETIME_MS = 2_000
 export const SPAWN_DELAY_MS = 150
 export const COUNTDOWN_MS = 3_000
 export const PLAY_DURATION_MS = 60_000
-export const RESUME_COUNTDOWN_MS = 2_000
-export const PAUSE_RESET_MS = 10_000
 export const RESULTS_MS = 5_000
 
 const MAX_SIMULATION_STEP_MS = 100
 
-export type GamePhase = 'ready' | 'practice' | 'countdown' | 'play' | 'paused' | 'resuming' | 'results'
+export type GamePhase = 'ready' | 'practice' | 'countdown' | 'play' | 'results'
 
 export interface BugTarget extends Point2D {
   id: number
@@ -181,8 +180,8 @@ export function resumeGame(state: GameState): GameState {
   return state.sweepFrom === null ? state : { ...state, sweepFrom: null }
 }
 
-function updatePlay(state: GameState, next: GameState, hasFreshSample: boolean, wasTracking: boolean, nowMs: number, stepMs: number): GameState {
-  const toClock = Math.min(PLAY_DURATION_MS, state.playClockMs + (wasTracking ? stepMs : 0))
+function updatePlay(state: GameState, next: GameState, hasFreshSample: boolean, nowMs: number, stepMs: number): GameState {
+  const toClock = Math.min(PLAY_DURATION_MS, state.playClockMs + stepMs)
   const advanced: GameState = { ...next, playClockMs: toClock }
 
   if (toClock >= PLAY_DURATION_MS) {
@@ -222,7 +221,7 @@ function updatePlay(state: GameState, next: GameState, hasFreshSample: boolean, 
   let longestStreak = state.longestStreak
   const current = next.crosshair
   if (hasFreshSample && current !== null && target !== null) {
-    const sample = sampleTarget(target, spawned ? null : wasTracking ? state.sweepFrom : null, current)
+    const sample = sampleTarget(target, spawned ? null : next.sweepFrom, current)
     target = sample.target
     if (sample.hit) {
       score += 10
@@ -257,12 +256,13 @@ export function updateGame(state: GameState, input: HandInput | null, nowMs: num
   const tracking = updateTrackingStatus(state, hasValidSample, nowMs)
   const wasTracking = state.trackingStatus === 'tracking'
   const isTracking = tracking.trackingStatus === 'tracking'
+  const trackingGap = state.lastSampleAt === null || nowMs - state.lastSampleAt >= TRACKING_LOSS_MS
   const stepMs = state.lastUpdateAt === null
     ? 0
     : Math.max(0, Math.min(MAX_SIMULATION_STEP_MS, nowMs - state.lastUpdateAt))
-  const crosshair = hasValidSample && isTracking
+  const crosshair = hasValidSample
     ? crosshairFromFingertip(fingertip)
-    : isTracking ? state.crosshair : null
+    : tracking.lastSampleAt !== null ? state.crosshair : null
   const next: GameState = {
     ...state,
     ...tracking,
@@ -271,10 +271,12 @@ export function updateGame(state: GameState, input: HandInput | null, nowMs: num
       : null,
     lastUpdateAt: nowMs,
     crosshair,
-    sweepFrom: isTracking && wasTracking && (input === null || hasValidSample) ? state.sweepFrom : null,
+    sweepFrom: input === null
+      ? tracking.lastSampleAt === null ? null : state.sweepFrom
+      : hasValidSample && !trackingGap ? state.sweepFrom : null,
   }
   const phaseAgeMs = nowMs - (state.phaseStartedAt ?? nowMs)
-  const hasFreshSample = input !== null && hasValidSample && isTracking
+  const hasFreshSample = input !== null && hasValidSample
 
   switch (state.phase) {
     case 'ready':
@@ -346,38 +348,7 @@ export function updateGame(state: GameState, input: HandInput | null, nowMs: num
       return { ...next, sweepFrom: null }
 
     case 'play':
-      if (!isTracking) return { ...next, phase: 'paused', phaseStartedAt: nowMs, sweepFrom: null }
-      return updatePlay(state, next, hasFreshSample, wasTracking, nowMs, stepMs)
-
-    case 'paused':
-      if (isTracking) {
-        return {
-          ...next,
-          phase: 'resuming',
-          phaseStartedAt: nowMs,
-          sweepFrom: null,
-          target: next.crosshair !== null && state.target !== null
-            ? { ...state.target, armed: !insideTarget(next.crosshair, state.target, TARGET_RADIUS) }
-            : state.target,
-        }
-      }
-      if (!hasValidSample && phaseAgeMs >= PAUSE_RESET_MS) return enterReady(next, nowMs)
-      return { ...next, phaseStartedAt: hasValidSample ? nowMs : state.phaseStartedAt, sweepFrom: null }
-
-    case 'resuming':
-      if (!isTracking) return { ...next, phase: 'paused', phaseStartedAt: nowMs, sweepFrom: null }
-      if (phaseAgeMs >= RESUME_COUNTDOWN_MS) {
-        return {
-          ...next,
-          phase: 'play',
-          phaseStartedAt: nowMs,
-          sweepFrom: null,
-          target: next.crosshair !== null && state.target !== null
-            ? { ...state.target, armed: !insideTarget(next.crosshair, state.target, TARGET_RADIUS) }
-            : state.target,
-        }
-      }
-      return { ...next, sweepFrom: null }
+      return updatePlay(state, next, hasFreshSample, nowMs, stepMs)
 
     case 'results':
       if (phaseAgeMs >= RESULTS_MS) return resetGame(state)
@@ -393,11 +364,7 @@ export function activationProgress(state: GameState): number {
 export function phaseRemainingMs(state: GameState): number {
   const duration = state.phase === 'countdown'
     ? COUNTDOWN_MS
-    : state.phase === 'resuming'
-      ? RESUME_COUNTDOWN_MS
-      : state.phase === 'paused'
-        ? PAUSE_RESET_MS
-        : state.phase === 'results' ? RESULTS_MS : 0
+    : state.phase === 'results' ? RESULTS_MS : 0
   if (duration === 0) return 0
   const phaseStartedAt = state.phaseStartedAt ?? 0
   const currentTime = state.lastUpdateAt ?? phaseStartedAt

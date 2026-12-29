@@ -9,6 +9,7 @@ import {
 } from './pattern'
 import {
   ACTIVATION_HOLD_MS,
+  TRACKING_LOSS_MS,
   updateActivation,
   updateTrackingStatus,
   type TrackingStatus,
@@ -29,8 +30,6 @@ export const EFFECT_DURATION_MS = 700
 
 export const PLAY_DURATION_MS = 60_000
 export const COUNTDOWN_MS = 3_000
-export const RESUME_COUNTDOWN_MS = 2_000
-export const PAUSE_RESET_MS = 10_000
 export const RESULTS_MS = 5_000
 export const POINTS_BY_KIND: Readonly<Record<DropKind, number>> = {
   normal: 10,
@@ -38,7 +37,7 @@ export const POINTS_BY_KIND: Readonly<Record<DropKind, number>> = {
   bomb: -20,
 }
 
-export type GamePhase = 'ready' | 'practice' | 'countdown' | 'play' | 'paused' | 'resuming' | 'results'
+export type GamePhase = 'ready' | 'practice' | 'countdown' | 'play' | 'results'
 
 export interface Egg {
   id: number
@@ -126,8 +125,9 @@ export function createGame(
 }
 
 function updateTracking(state: GameState, sample: number | null, nowMs: number): TrackingUpdate {
-  const tracking = updateTrackingStatus(state, sample !== null && Number.isFinite(sample), nowMs)
-  const basketCenterX = sample !== null && Number.isFinite(sample) && tracking.trackingStatus === 'tracking'
+  const hasValidSample = sample !== null && Number.isFinite(sample)
+  const tracking = updateTrackingStatus(state, hasValidSample, nowMs)
+  const basketCenterX = hasValidSample && (state.phase === 'play' || tracking.trackingStatus === 'tracking')
     ? basketCenterFromUnit(sample)
     : state.basketCenterX
   return { ...tracking, basketCenterX }
@@ -388,24 +388,14 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
       return next
 
     case 'play':
-      if (!isTracking) {
-        return { ...next, basketCenterX: state.basketCenterX, phase: 'paused', phaseStartedAt: nowMs }
+      {
+        const isRecoverySample = sample !== null && Number.isFinite(sample) && (
+          state.lastSampleAt === null || nowMs - state.lastSampleAt >= TRACKING_LOSS_MS
+        )
+        const collisionState = isRecoverySample ? { ...next, basketCenterX: state.basketCenterX } : next
+        const advanced = advancePlay(state, collisionState, stepMs, nowMs)
+        return isRecoverySample ? { ...advanced, basketCenterX: next.basketCenterX } : advanced
       }
-      return wasTracking ? advancePlay(state, next, stepMs, nowMs) : next
-
-    case 'paused': {
-      if (isTracking) return { ...next, phase: 'resuming', phaseStartedAt: nowMs }
-      const sawHand = sample !== null && Number.isFinite(sample)
-      if (!sawHand && phaseAgeMs >= PAUSE_RESET_MS) return enterReady(next, nowMs)
-      return { ...next, basketCenterX: state.basketCenterX, phaseStartedAt: sawHand ? nowMs : state.phaseStartedAt }
-    }
-
-    case 'resuming':
-      if (!isTracking) {
-        return { ...next, basketCenterX: state.basketCenterX, phase: 'paused', phaseStartedAt: nowMs }
-      }
-      if (phaseAgeMs >= RESUME_COUNTDOWN_MS) return { ...next, phase: 'play', phaseStartedAt: nowMs }
-      return next
 
     case 'results':
       if (phaseAgeMs >= RESULTS_MS) return resetGame(state)
@@ -429,8 +419,6 @@ export function remainingPlayMs(state: GameState): number {
 export function phaseRemainingMs(state: GameState): number {
   const durations: Partial<Record<GamePhase, number>> = {
     countdown: COUNTDOWN_MS,
-    resuming: RESUME_COUNTDOWN_MS,
-    paused: PAUSE_RESET_MS,
     results: RESULTS_MS,
   }
   const duration = durations[state.phase]

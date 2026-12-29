@@ -16,9 +16,7 @@ export const eggRush: MiniGame<GameState> = {
       ready: state.activationStartedAt === null ? 'Thumbs up to start!' : 'Hold your thumbs up…',
       practice: 'Practice — catch one egg to start the round.',
       countdown: 'Get ready…',
-      play: 'Hand tracked — catch eggs, avoid bombs!',
-      paused: 'Raise one hand to continue.',
-      resuming: 'Hand found — resuming…',
+      play: 'Catch eggs, avoid bombs!',
       results: 'Round over.',
     }
     return messages[state.phase]

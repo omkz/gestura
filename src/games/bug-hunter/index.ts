@@ -20,10 +20,6 @@ export const bugHunter: MiniGame<GameState> = {
         return 'Get ready!'
       case 'play':
         return 'Point at the bug!'
-      case 'paused':
-        return 'Raise one hand to continue.'
-      case 'resuming':
-        return 'Get back into position.'
       case 'results':
         return 'Round complete!'
     }

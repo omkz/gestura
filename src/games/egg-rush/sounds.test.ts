@@ -66,13 +66,10 @@ describe('Egg Rush sound events', () => {
     expect(collect(countdown1, play)).toEqual(['start'])
   })
 
-  it('ticks once for each crossed final-second boundary, but not while paused', () => {
+  it('ticks once for each crossed final-second boundary during play', () => {
     const before = phaseState('play', 0, PLAY_DURATION_MS - 11_000)
     const after = phaseState('play', 0, PLAY_DURATION_MS - 1_000)
     expect(collect(before, after)).toEqual(Array.from({ length: 10 }, () => 'tick'))
-    expect(collect(after, phaseState('paused', 100, after.playClockMs))).toEqual([])
-    expect(collect(phaseState('paused', 100), phaseState('resuming', 100))).toEqual(['beep'])
-    expect(collect(phaseState('resuming', 2_000), phaseState('play', 2_000))).toEqual(['start'])
   })
 
   it('plays the completion sound once when results begin', () => {

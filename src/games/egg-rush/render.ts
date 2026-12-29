@@ -428,14 +428,6 @@ export function renderGame(
     case 'play':
       drawHud(context, state, reducedMotion)
       break
-    case 'paused':
-      drawHud(context, state, reducedMotion)
-      drawPanel(context, [['Raise one hand to continue', 24], [`Resetting in ${secondsLeft}`, 18]])
-      break
-    case 'resuming':
-      drawHud(context, state, reducedMotion)
-      drawText(context, String(secondsLeft), WORLD_WIDTH / 2, GROUND_Y / 2, 96)
-      break
     case 'results':
       drawHud(context, state, reducedMotion)
       drawPanel(context, [

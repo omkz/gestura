@@ -424,66 +424,44 @@ describe('round flow', () => {
       .toBe(true)
   })
 
-  it('pauses on tracking loss and resumes after a two-second countdown without applying paused time', () => {
-    let timed = startPlay(oneDrop(1_000))
-    const playStart = timed.now
-    timed = step(timed, 0.5, playStart + 100, 100)
-    expect(timed.game.playClockMs).toBe(100)
+  it('keeps the round and egg simulation running during tracking loss, holding the basket until input returns', () => {
+    const pattern: DropPattern = {
+      cycleMs: 120_000,
+      drops: [
+        { atMs: 0, unitX: 0.5, fallMs: 1_000 },
+        { atMs: 500, unitX: 0.75, fallMs: 1_000 },
+      ],
+    }
+    let timed = startPlay(pattern)
+    const basketBeforeLoss = timed.game.basketCenterX
+    const clockBeforeLoss = timed.game.playClockMs
 
-    timed = step(timed, null, playStart + 349, 249)
+    timed = step(timed, null, timed.now + 600)
+
     expect(timed.game.phase).toBe('play')
-    timed = step(timed, null, playStart + 350, 1)
-    expect(timed.game.phase).toBe('paused')
     expect(timed.game.trackingStatus).toBe('lost')
-    const pausedClock = timed.game.playClockMs
-    const eggYBeforeLoss = eggY(timed.game.eggs[0]!, pausedClock)
-    timed = step(timed, null, playStart + 5_000)
-    expect(timed.game.playClockMs).toBe(pausedClock)
-    expect(eggY(timed.game.eggs[0]!, timed.game.playClockMs)).toBe(eggYBeforeLoss)
+    expect(timed.game.playClockMs).toBe(clockBeforeLoss + 600)
+    expect(timed.game.basketCenterX).toBe(basketBeforeLoss)
+    expect(timed.game.eggs.map((egg) => egg.id)).toContain(1)
 
-    timed = step(timed, 0.7, playStart + 5_300)
-    expect(timed.game.phase).toBe('paused')
-    timed = step(timed, 0.7, playStart + 5_350)
-    expect(timed.game.phase).toBe('resuming')
-    expect(timed.game.basketCenterX).toBe(basketCenterFromUnit(0.7))
-    timed = step(timed, 0.5, playStart + 7_300)
-    expect(timed.game.phase).toBe('resuming')
-    expect(timed.game.playClockMs).toBe(pausedClock)
-    timed = step(timed, 0.5, playStart + 7_350)
+    timed = step(timed, 0.8, timed.now + 50)
     expect(timed.game.phase).toBe('play')
-    expect(timed.game.playClockMs).toBe(pausedClock)
-    timed = step(timed, 0.5, playStart + 7_400)
-    expect(timed.game.playClockMs).toBe(pausedClock + 50)
-    expect(timed.game.eggs).toHaveLength(1)
+    expect(timed.game.basketCenterX).toBe(basketCenterFromUnit(0.8))
   })
 
-  it('pauses again when tracking fails during the resume countdown', () => {
-    let timed = startPlay(oneDrop(1_000))
-    timed = step(timed, null, timed.now + 250)
-    expect(timed.game.phase).toBe('paused')
-    timed = step(timed, 0.5, timed.now + 400)
-    expect(timed.game.phase).toBe('resuming')
+  it('does not interpolate the recovery movement into a false rim catch', () => {
+    const unitX = (540 - BASKET_WIDTH / 2) / (WORLD_WIDTH - BASKET_WIDTH)
+    let timed = startPlay(oneDrop(934, unitX))
+    const playStartedAt = timed.now
+    timed = step(timed, 0.5, playStartedAt + 650)
+    timed = step(timed, null, playStartedAt + 850)
+    expect(timed.game.trackingStatus).toBe('tracking')
 
-    timed = step(timed, null, timed.now + 250)
+    timed = step(timed, unitX, playStartedAt + 950, 100)
 
-    expect(timed.game.phase).toBe('paused')
-  })
-
-  it('returns to Ready after ten seconds without a hand', () => {
-    let timed = startPlay(oneDrop(1_000))
-    timed = step(timed, 0.5, timed.now + 100)
-    timed = step(timed, null, timed.now + 250)
-    expect(timed.game.phase).toBe('paused')
-    const pausedAt = timed.now
-
-    timed = step(timed, null, pausedAt + 9_950)
-    expect(timed.game.phase).toBe('paused')
-    timed = step(timed, null, pausedAt + 10_000)
-
-    expect(timed.game.phase).toBe('ready')
-    expect(timed.game.eggs).toHaveLength(0)
-    expect(timed.game.playClockMs).toBe(0)
-    expect(timed.game.basketCenterX).toBe(WORLD_WIDTH / 2)
+    expect(timed.game.phase).toBe('play')
+    expect(timed.game.basketCenterX).toBe(basketCenterFromUnit(unitX))
+    expect(timed.game.catches).toBe(0)
   })
 
   it('counts catches before 60 seconds and freezes results at the exact cutoff', () => {

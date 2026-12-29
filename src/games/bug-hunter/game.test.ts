@@ -197,7 +197,7 @@ describe('Bug Hunter collision and round flow', () => {
     expect(game.score).toBe(10)
   })
 
-  it('does not score on spawn or tracking recovery inside a target', () => {
+  it('does not score on spawn or recovery inside a target, then scores after exit and re-entry', () => {
     let { game, nowMs } = startPlay()
     const target = game.target!
     game = { ...game, sweepFrom: null, target: { ...target, armed: true } }
@@ -206,22 +206,22 @@ describe('Bug Hunter collision and round flow', () => {
     expect(game.target?.armed).toBe(false)
 
     game = { ...game, lastSampleAt: nowMs, sweepFrom: { x: target.x - 60, y: target.y } }
-    game = updateGame(game, null, nowMs += 250)
-    expect(game.phase).toBe('paused')
-    const frozenClock = game.playClockMs
-    for (let time = nowMs + 50; time <= nowMs + 350; time += 50) {
-      game = updateGame(game, screenInput(target.x, target.y), time)
+    for (let time = nowMs + 50; time <= nowMs + 250; time += 50) {
+      game = updateGame(game, null, time)
     }
-    expect(game.phase).toBe('resuming')
-    nowMs += 350
-    for (let time = nowMs + 50; time <= nowMs + 2_000; time += 50) {
-      game = updateGame(game, screenInput(target.x, target.y), time)
-    }
-    nowMs += 2_000
+    nowMs += 250
     expect(game.phase).toBe('play')
-    expect(game.playClockMs).toBe(frozenClock)
-    game = updateGame(game, screenInput(target.x, target.y), nowMs + 50)
+    expect(game.crosshair).toBeNull()
+
+    game = updateGame(game, screenInput(target.x, target.y), nowMs += 50)
     expect(game.score).toBe(0)
+    expect(game.crosshair).toEqual({ x: target.x, y: target.y })
+    expect(game.target?.armed).toBe(false)
+    game = updateGame(game, screenInput(target.x + 60, target.y), nowMs += 50)
+    expect(game.score).toBe(0)
+    expect(game.target?.armed).toBe(true)
+    game = updateGame(game, screenInput(target.x, target.y), nowMs += 50)
+    expect(game.score).toBe(10)
   })
 
   it('clears settings-resume sweeps and requires a fresh baseline', () => {
@@ -292,7 +292,7 @@ describe('Bug Hunter collision and round flow', () => {
     expect(game.target).not.toBeNull()
   })
 
-  it('pauses on tracking loss, returns to ready from practice/countdown, and resets after ten seconds paused', () => {
+  it('returns to ready when tracking is lost during practice or the initial countdown', () => {
     let game = startPractice()
     game = updateGame(game, null, 750)
     expect(game.phase).toBe('ready')
@@ -304,14 +304,36 @@ describe('Bug Hunter collision and round flow', () => {
     expect(game.phase).toBe('countdown')
     game = updateGame(game, null, 850)
     expect(game.phase).toBe('ready')
+  })
 
+  it('keeps play, target timers and the clock running without tracking, then hides and restores the crosshair', () => {
     let playing = startPlay()
-    const beforePause = playing.game.playClockMs
-    playing.game = updateGame(playing.game, null, playing.nowMs + 250)
-    expect(playing.game.phase).toBe('paused')
-    expect(playing.game.playClockMs).toBe(beforePause)
-    playing.game = updateGame(playing.game, null, playing.nowMs + 10_250)
-    expect(playing.game.phase).toBe('ready')
+    const startingClock = playing.game.playClockMs
+    const startingTarget = playing.game.target!
+    playing.game = {
+      ...playing.game,
+      target: { ...startingTarget, expiresAt: startingClock + 100 },
+      nextSpawnAt: Number.POSITIVE_INFINITY,
+    }
+    for (let time = playing.nowMs + 50; time <= playing.nowMs + 300; time += 50) {
+      playing.game = updateGame(playing.game, null, time)
+    }
+
+    expect(playing.game.phase).toBe('play')
+    expect(playing.game.trackingStatus).toBe('lost')
+    expect(playing.game.playClockMs).toBe(startingClock + 300)
+    expect(playing.game.crosshair).toBeNull()
+    expect(playing.game.target?.id).toBe(startingTarget.id + 1)
+
+    const restoredTarget = playing.game.target!
+    playing.game = updateGame(
+      playing.game,
+      screenInput(restoredTarget.x, restoredTarget.y),
+      playing.nowMs + 350,
+    )
+    expect(playing.game.phase).toBe('play')
+    expect(playing.game.crosshair).toEqual({ x: restoredTarget.x, y: restoredTarget.y })
+    expect(playing.game.score).toBe(0)
   })
 
   it('freezes at the 60-second cutoff, shows results for five seconds, then resets', () => {

@@ -48,10 +48,10 @@ Once aiming feels reliable, introduce golden bugs and bombs ten seconds into eac
 
 ## Booth behavior
 
-Settings pauses the game. Losing tracking during practice or the initial countdown returns the player to the start screen. During play, freeze the action and show “Raise one hand to continue.” Allow two seconds to reposition before resuming. Reacquiring a hand cannot score a hit. Reset after ten seconds without a hand.
+Settings pauses the game. Losing tracking during practice or the initial countdown returns the player to the start screen. During play, keep the timer and game simulation running. Egg Rush holds the basket at its last valid position; Bug Hunter hides the crosshair until the next valid fingertip sample. Resume control immediately, without carrying a collision sweep across the tracking gap.
 
 Keep the optional webcam preview outside the playfield. Highlight the palm in Egg Rush and the fingertip in Bug Hunter. Support offline play, remember the mute setting locally and save no video.
 
 ## Playtest
 
-Watch two new players take consecutive turns without coaching. Can they finish practice, reach the edges while seated and explain a miss? Try a fast sweep and a brief tracking loss. Check that the next player starts with a clear playfield, a full timer and zero points.
+Watch two new players take consecutive turns without coaching. Can they finish practice, reach the edges while seated and explain a miss? Try a fast sweep and a brief tracking loss, confirming that the red preview indicator remains visible and the games continue. Check that the next player starts with a clear playfield, a full timer and zero points.
