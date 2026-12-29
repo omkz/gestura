@@ -14,6 +14,7 @@ export interface HandInput {
 export interface MiniGame<State> {
   create(): State
   reset(state: State): State
+  resume?(state: State): State
   update(state: State, input: HandInput | null, nowMs: number): State
   render(context: CanvasRenderingContext2D, state: State, options: { reducedMotion: boolean }): void
   collectSounds(previous: State, next: State, out: SoundId[]): void

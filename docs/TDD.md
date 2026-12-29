@@ -2,7 +2,7 @@
 
 **v0.2 · Single-player browser prototype**
 
-Egg Rush is playable. Bug Hunter's fingertip-input and activation prototype is implemented; target gameplay remains planned. The [game design document](GDD.md) defines the rules for both games.
+Egg Rush and Bug Hunter's first gameplay loop are implemented. Bug Hunter uses the existing fingertip tracking and activation services for its practice, timed round, pause/resume and results flow. The [game design document](GDD.md) defines the rules for both games.
 
 ## Runtime and ownership
 
@@ -101,7 +101,7 @@ Use only normal eggs in practice and during the first ten seconds of play. After
 
 When an object's center crosses the basket rim from above, interpolate the basket position at that instant. If the center is inside the opening and play time is under 60 seconds, remove the object and award 10 points for a normal egg, 30 for a golden egg or −20 for a bomb. Floor the score at zero. Show the point change and count only eggs as catches. Missed objects break at ground level without changing the score.
 
-## Bug Hunter targets and scoring (planned)
+## Bug Hunter targets and scoring
 
 Start with one ordinary bug at a time. Generate the same sequence of positions for every player. Keep the full 36 px radius inside the 640 × 480 playfield and clear of the score and timer. Draw a shrinking ring from the time remaining on the two-second target clock. Wait 150 ms of play time after a hit or escape before spawning the next bug.
 

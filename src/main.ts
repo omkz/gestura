@@ -154,6 +154,7 @@ function closeSettings(restoreFocus = true): void {
   settingsOpen = false
   settingsPanel.hidden = true
   pauseClock.resume(performance.now())
+  game = selectedGame.resume?.(game) ?? game
   syncSettings()
   if (restoreFocus) settingsToggle.focus()
 }

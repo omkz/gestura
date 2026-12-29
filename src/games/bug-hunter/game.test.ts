@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { crosshairFromFingertip, createGame, updateGame, type GameState } from './game'
+import {
+  COUNTDOWN_MS,
+  PLAY_DURATION_MS,
+  RESULTS_MS,
+  TARGET_RADIUS,
+  crosshairFromFingertip,
+  createGame,
+  phaseRemainingMs,
+  remainingPlayMs,
+  resumeGame,
+  segmentHitsCircle,
+  updateGame,
+  type GameState,
+} from './game'
 import type { HandInput } from '../../platform/mini-game'
 
 const handInput = (x: number, y: number, thumbsUp = false): HandInput => ({
@@ -22,6 +35,41 @@ function startPractice(): GameState {
     game = updateGame(game, handInput(0.7, 0.5, true), nowMs)
   }
   return game
+}
+
+function screenInput(x: number, y: number, thumbsUp = false): HandInput {
+  return handInput(0.9 - x / 640 * 0.8, 0.1 + y / 480 * 0.8, thumbsUp)
+}
+
+function startPlay(): { game: GameState; nowMs: number } {
+  let game = startPractice()
+  const practiceTarget = game.target!
+  let nowMs = 500
+  game = updateGame(game, screenInput(game.crosshair!.x, game.crosshair!.y), nowMs += 50)
+  game = updateGame(game, screenInput(practiceTarget.x, practiceTarget.y), nowMs += 50)
+  expect(game.phase).toBe('countdown')
+  expect(game.score).toBe(0)
+  for (; nowMs < 600 + COUNTDOWN_MS; nowMs += 50) {
+    game = updateGame(game, screenInput(practiceTarget.x, practiceTarget.y), nowMs + 50)
+  }
+  nowMs = 600 + COUNTDOWN_MS
+  expect(game.phase).toBe('play')
+  return { game, nowMs }
+}
+
+function baselineOutsideTarget(game: GameState, nowMs: number): { game: GameState; nowMs: number } {
+  const target = game.target!
+  const x = target.x < 320 ? target.x - 60 : target.x + 60
+  return { game: updateGame(game, screenInput(x, target.y), nowMs + 50), nowMs: nowMs + 50 }
+}
+
+function sweepAcrossTarget(game: GameState, nowMs: number): { game: GameState; nowMs: number } {
+  const target = game.target!
+  const left = target.x - 60
+  const right = target.x + 60
+  game = updateGame(game, screenInput(left, target.y), nowMs += 50)
+  game = updateGame(game, screenInput(right, target.y), nowMs += 50)
+  return { game, nowMs }
 }
 
 describe('crosshairFromFingertip', () => {
@@ -84,5 +132,209 @@ describe('Bug Hunter tracking and activation', () => {
     expect(game.phase).toBe('ready')
     expect(game.trackingStatus).toBe('lost')
     expect(game.crosshair).toBeNull()
+  })
+})
+
+describe('Bug Hunter collision and round flow', () => {
+  it('detects a swept segment, rejects a near miss, and handles coincident points', () => {
+    const center = { x: 320, y: 240 }
+    expect(segmentHitsCircle({ x: 260, y: 240 }, { x: 380, y: 240 }, center, TARGET_RADIUS)).toBe(true)
+    expect(segmentHitsCircle({ x: 260, y: 277 }, { x: 380, y: 277 }, center, TARGET_RADIUS)).toBe(false)
+    expect(segmentHitsCircle(center, center, center, TARGET_RADIUS)).toBe(true)
+    expect(segmentHitsCircle({ x: 260, y: 240 }, { x: 260, y: 240 }, center, TARGET_RADIUS)).toBe(false)
+  })
+
+  it('starts practice, then starts the countdown on the first hit without awarding points', () => {
+    const { game } = startPlay()
+
+    expect(game.phase).toBe('play')
+    expect(game.score).toBe(0)
+    expect(game.catches).toBe(0)
+    expect(remainingPlayMs(game)).toBe(PLAY_DURATION_MS)
+    expect(phaseRemainingMs(game)).toBe(0)
+  })
+
+  it('awards one swept hit, tracks streaks, and cannot hit twice without another target', () => {
+    const playing = startPlay()
+    const started = baselineOutsideTarget(playing.game, playing.nowMs)
+    const hit = sweepAcrossTarget(started.game, started.nowMs)
+
+    expect(hit.game.score).toBe(10)
+    expect(hit.game.catches).toBe(1)
+    expect(hit.game.streak).toBe(1)
+    expect(hit.game.longestStreak).toBe(1)
+    expect(hit.game.target).toBeNull()
+    expect(hit.game.nextSpawnAt).toBe(hit.game.playClockMs + 150)
+
+    const repeated = updateGame(hit.game, screenInput(320, 240), hit.nowMs + 50)
+    expect(repeated.score).toBe(10)
+    expect(repeated.catches).toBe(1)
+  })
+
+  it('does not collide on a render-only frame and disarms a target until the cursor exits', () => {
+    let { game, nowMs } = startPlay()
+    const target = game.target!
+    game = { ...game, sweepFrom: { x: target.x - 60, y: target.y } }
+    const previousSweep = game.sweepFrom
+    game = updateGame(game, null, nowMs += 50)
+    expect(game.score).toBe(0)
+    expect(game.target).not.toBeNull()
+    expect(game.sweepFrom).toEqual(previousSweep)
+
+    game = {
+      ...game,
+      target: { ...game.target!, armed: false },
+      sweepFrom: null,
+    }
+    game = updateGame(game, screenInput(target.x, target.y), nowMs += 50)
+    expect(game.score).toBe(0)
+    expect(game.target?.armed).toBe(false)
+
+    game = updateGame(game, screenInput(target.x + 60, target.y), nowMs += 50)
+    expect(game.score).toBe(0)
+    expect(game.target?.armed).toBe(true)
+    game = updateGame(game, screenInput(target.x, target.y), nowMs += 50)
+    expect(game.score).toBe(10)
+  })
+
+  it('does not score on spawn or tracking recovery inside a target', () => {
+    let { game, nowMs } = startPlay()
+    const target = game.target!
+    game = { ...game, sweepFrom: null, target: { ...target, armed: true } }
+    game = updateGame(game, screenInput(target.x, target.y), nowMs += 50)
+    expect(game.score).toBe(0)
+    expect(game.target?.armed).toBe(false)
+
+    game = { ...game, lastSampleAt: nowMs, sweepFrom: { x: target.x - 60, y: target.y } }
+    game = updateGame(game, null, nowMs += 250)
+    expect(game.phase).toBe('paused')
+    const frozenClock = game.playClockMs
+    for (let time = nowMs + 50; time <= nowMs + 350; time += 50) {
+      game = updateGame(game, screenInput(target.x, target.y), time)
+    }
+    expect(game.phase).toBe('resuming')
+    nowMs += 350
+    for (let time = nowMs + 50; time <= nowMs + 2_000; time += 50) {
+      game = updateGame(game, screenInput(target.x, target.y), time)
+    }
+    nowMs += 2_000
+    expect(game.phase).toBe('play')
+    expect(game.playClockMs).toBe(frozenClock)
+    game = updateGame(game, screenInput(target.x, target.y), nowMs + 50)
+    expect(game.score).toBe(0)
+  })
+
+  it('clears settings-resume sweeps and requires a fresh baseline', () => {
+    let { game, nowMs } = startPlay()
+    const target = game.target!
+    game = { ...game, sweepFrom: { x: target.x - 60, y: target.y } }
+    game = resumeGame(game)
+    expect(game.sweepFrom).toBeNull()
+    game = updateGame(game, screenInput(target.x, target.y), nowMs += 50)
+    expect(game.score).toBe(0)
+  })
+
+  it('updates the longest streak across consecutive hits and preserves it after an escape', () => {
+    let { game, nowMs } = startPlay()
+    let target = game.target!
+    game = {
+      ...game,
+      playClockMs: 1_000,
+      score: 10,
+      catches: 1,
+      streak: 1,
+      longestStreak: 1,
+      target: { ...target, spawnAt: 1_000, expiresAt: 3_000, armed: true },
+      sweepFrom: { x: target.x - 60, y: target.y },
+    }
+    game = updateGame(game, screenInput(target.x + 60, target.y), nowMs += 50)
+    expect(game.score).toBe(20)
+    expect(game.catches).toBe(2)
+    expect(game.streak).toBe(2)
+    expect(game.longestStreak).toBe(2)
+
+    target = {
+      ...game.pattern.positions[1]!,
+      id: 1,
+      spawnAt: game.playClockMs,
+      expiresAt: game.playClockMs + 100,
+      armed: true,
+    }
+    game = {
+      ...game,
+      target,
+      nextSpawnAt: Number.POSITIVE_INFINITY,
+      streak: 2,
+      longestStreak: 2,
+    }
+    game = updateGame(game, null, nowMs += 100)
+    expect(game.streak).toBe(0)
+    expect(game.longestStreak).toBe(2)
+  })
+
+  it('escapes expired targets, resets streak and waits 150 ms before spawning again', () => {
+    let { game, nowMs } = startPlay()
+    game = {
+      ...game,
+      streak: 3,
+      longestStreak: 3,
+      target: { ...game.target!, expiresAt: game.playClockMs + 100 },
+    }
+    const cursor = { x: game.target!.x + 60, y: game.target!.y }
+    game = updateGame(game, screenInput(cursor.x, cursor.y), nowMs += 100)
+    expect(game.target).toBeNull()
+    expect(game.streak).toBe(0)
+    expect(game.longestStreak).toBe(3)
+    expect(game.nextSpawnAt).toBe(game.playClockMs + 150)
+    game = updateGame(game, screenInput(cursor.x, cursor.y), nowMs += 100)
+    expect(game.target).toBeNull()
+    game = updateGame(game, screenInput(cursor.x, cursor.y), nowMs += 50)
+    expect(game.target).not.toBeNull()
+  })
+
+  it('pauses on tracking loss, returns to ready from practice/countdown, and resets after ten seconds paused', () => {
+    let game = startPractice()
+    game = updateGame(game, null, 750)
+    expect(game.phase).toBe('ready')
+
+    game = startPractice()
+    const practiceTarget = game.target!
+    game = updateGame(game, screenInput(game.crosshair!.x, game.crosshair!.y), 550)
+    game = updateGame(game, screenInput(practiceTarget.x, practiceTarget.y), 600)
+    expect(game.phase).toBe('countdown')
+    game = updateGame(game, null, 850)
+    expect(game.phase).toBe('ready')
+
+    let playing = startPlay()
+    const beforePause = playing.game.playClockMs
+    playing.game = updateGame(playing.game, null, playing.nowMs + 250)
+    expect(playing.game.phase).toBe('paused')
+    expect(playing.game.playClockMs).toBe(beforePause)
+    playing.game = updateGame(playing.game, null, playing.nowMs + 10_250)
+    expect(playing.game.phase).toBe('ready')
+  })
+
+  it('freezes at the 60-second cutoff, shows results for five seconds, then resets', () => {
+    let { game, nowMs } = startPlay()
+    const target = game.target!
+    game = {
+      ...game,
+      playClockMs: PLAY_DURATION_MS - 100,
+      sweepFrom: { x: target.x - 60, y: target.y },
+      score: 20,
+      catches: 2,
+      streak: 2,
+      longestStreak: 2,
+    }
+    game = updateGame(game, screenInput(target.x + 60, target.y), nowMs += 100)
+    expect(game.phase).toBe('results')
+    expect(game.playClockMs).toBe(PLAY_DURATION_MS)
+    expect(game.score).toBe(20)
+    expect(game.catches).toBe(2)
+    expect(remainingPlayMs(game)).toBe(0)
+    game = updateGame(game, null, nowMs + RESULTS_MS)
+    expect(game.phase).toBe('ready')
+    expect(game.score).toBe(0)
+    expect(game.longestStreak).toBe(0)
   })
 })
