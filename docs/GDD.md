@@ -1,33 +1,57 @@
 # Gestura
+
 *Your body is the controller.*
 
-**Game Design Document · v0.1 · Single-player prototype**
+**Game design document · v0.2 · Single player**
 
-Gestura is a collection of short motion games for visitors at a Cloud9 booth. A player steps up to a webcam and controls the game with a gesture. Someone waiting in line should be able to watch a round, understand the challenge and know what score to beat.
+Gestura is a collection of webcam games for the Cloud9 booth. Someone waiting in line should be able to watch a round, understand the controls and see the score to beat.
 
-## First game — Egg Rush
+## One turn at the booth
 
-**“Move your hand to catch eggs and avoid bombs.”** Catch as many as you can in 60 seconds. Normal eggs are worth 10 points, golden eggs are worth 30, and caught bombs subtract 20 points; the score cannot go below zero. Missing an object does not change the score.
+1. Hold a thumbs-up with either hand for half a second to fill the ring.
+2. Practice without a timer or points. The first catch or hit starts a three-second countdown.
+3. Play for 60 seconds. Keep the score and time visible above the action.
+4. At zero, stop scoring. Show results for five seconds, then clear the playfield and wait for a new thumbs-up.
 
-| Moment | What the player sees and does |
-| --- | --- |
-| Ready | A thumbs-up illustration invites the player to hold a thumbs-up with either hand for 0.5 seconds. A circular indicator shows activation progress. |
-| Practice | Slow normal eggs fall one at a time. Catch one to start a three-second countdown. Practice earns no points. |
-| Play | Move the basket along the bottom of the screen. After the first ten seconds, golden eggs and bombs join normal eggs. Watch the score and time remaining above the play area. |
-| Finish | At zero, stop scoring and show the final score and number of eggs caught. After five seconds, return to Ready with a fresh round. |
+Both games mirror the player's movements. Scores never drop below zero.
 
-## How it should feel
+## Egg Rush
 
-- **Direct control.** Moving your hand to your left moves the basket to your left. A comfortable sweep should cover the full play area, seated or standing.
-- **Readable catches.** An object scores once when it drops through the basket opening. The basket dips and brief positive or negative points appear. Keep the next object visible.
-- **A close finish.** Start with short moves. Gradually increase the travel and shorten the gaps while keeping eggs reachable with a well-timed move. Use the same seeded pattern for every player so scores are comparable. Across a round, aim for approximately 80% normal eggs, 10% golden eggs and 10% bombs.
+**Move your hand to catch eggs and avoid bombs.**
+
+The basket follows the center of the palm. A sweep across the middle 80% of the camera view moves it from edge to edge. Practice drops one slow egg at a time.
+
+Each object scores once as it crosses the basket opening. The basket dips and the points flash above it. A normal egg earns 10 points, a golden egg earns 30 and a bomb costs 20. Misses cost nothing. Show the final score and eggs caught.
+
+Start near the center. After ten seconds, mix in golden eggs and bombs. Widen the moves and shorten the gaps while keeping each egg reachable. Give everyone the same drop pattern, with roughly 80% normal eggs, 10% golden eggs and 10% bombs.
+
+## Bug Hunter (planned)
+
+**Point at the bugs. Avoid the bombs.**
+
+Move the crosshair left, right, up and down with the tip of either index finger. In practice, show “Point at the bug!” and place a stationary bug away from the crosshair. It stays until hit.
+
+A bug pops and shows its points as soon as the center of the crosshair enters it. Each ordinary bug scores once, adding 10 points and extending the streak. If the ring around the bug empties first, it escapes and breaks the streak. Show the final score, bugs caught and longest streak. Streaks earn no extra points.
+
+### First prototype
+
+Use ordinary bugs only. Try one 72-pixel target at a time on the 640 × 480 playfield. Each bug escapes after two seconds. Wait 150 ms after a hit or escape before showing the next bug.
+
+Use the same sequence of positions for each player. Keep bugs clear of the score and timer. If a bug appears under the crosshair, require the player to move out and back in to score.
+
+### After the first playtest
+
+Once aiming feels reliable, introduce golden bugs and bombs ten seconds into each round. Shorten target lifetimes as the round progresses.
+
+- A golden bug carries a star, earns 30 points and extends the streak.
+- A bomb has a fuse. Hitting it costs 20 points, breaks the streak and clears the current target. Leave a clear path to the bug.
 
 ## Booth behavior
 
-If tracking drops during play, pause the timer and falling eggs. Show “Raise one hand to continue.” Resume with a short countdown or reset after ten seconds without a hand. Keep the camera feed off the main playfield and save no video. Provide a mute toggle for procedural sound effects and remember that preference locally. The game should run offline once installed.
+Settings pauses the game. Losing tracking during practice or the initial countdown returns the player to the start screen. During play, freeze the action and show “Raise one hand to continue.” Allow two seconds to reposition before resuming. Reacquiring a hand cannot score a hit. Reset after ten seconds without a hand.
 
-## First playtest
+Keep the optional webcam preview outside the playfield. Highlight the palm in Egg Rush and the fingertip in Bug Hunter. Support offline play, remember the mute setting locally and save no video.
 
-Watch a first-time player try the game without coaching. Can they catch the practice egg, reach both edges and explain a miss? Do they want another round? Then let a second player step in and check that the score, timer and basket reset cleanly.
+## Playtest
 
-Keep the prototype to Egg Rush. Revisit additional games, multiplayer, power-ups and a persistent leaderboard after the first playtest.
+Watch two new players take consecutive turns without coaching. Can they finish practice, reach the edges while seated and explain a miss? Try a fast sweep and a brief tracking loss. Check that the next player starts with a clear playfield, a full timer and zero points.
