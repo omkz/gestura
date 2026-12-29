@@ -1,4 +1,4 @@
-import { CONTROL_MAX_X, CONTROL_MIN_X, TRACKING_LOSS_MS } from './hand'
+import { CONTROL_MAX_X, CONTROL_MIN_X, fingertipPoint, TRACKING_LOSS_MS } from './hand'
 
 export const PREVIEW_MAX_WIDTH = 200
 export const PREVIEW_MAX_FPS = 15
@@ -15,6 +15,7 @@ export const HAND_CONNECTIONS = [
 ] as const
 
 export type PreviewState = 'inside' | 'outside' | 'lost'
+export type PreviewControl = 'palm' | 'fingertip'
 
 export const PREVIEW_COLORS: Readonly<Record<PreviewState, string>> = {
   inside: '#55d889',
@@ -70,6 +71,17 @@ export function classifyHand(palmX: number | null, sampleAgeMs: number): Preview
   return palmX >= CONTROL_MIN_X && palmX <= CONTROL_MAX_X ? 'inside' : 'outside'
 }
 
+export function classifyFingertip(point: PreviewPoint | null, sampleAgeMs: number): PreviewState {
+  if (
+    point === null ||
+    !Number.isFinite(point.x) ||
+    !Number.isFinite(point.y) ||
+    sampleAgeMs >= TRACKING_LOSS_MS
+  ) return 'lost'
+  return point.x >= CONTROL_MIN_X && point.x <= CONTROL_MAX_X &&
+    point.y >= CONTROL_MIN_X && point.y <= CONTROL_MAX_X ? 'inside' : 'outside'
+}
+
 export interface PreviewToggleEvent {
   key: string
   ctrlKey?: boolean
@@ -89,6 +101,7 @@ export function drawPreview(
   state: PreviewState,
   width: number,
   height: number,
+  control: PreviewControl = 'palm',
 ): void {
   context.clearRect(0, 0, width, height)
   context.save()
@@ -97,17 +110,29 @@ export function drawPreview(
   context.drawImage(video, 0, 0, width, height)
 
   context.fillStyle = 'rgb(0 0 0 / 35%)'
-  context.fillRect(0, 0, width * CONTROL_MIN_X, height)
-  context.fillRect(width * CONTROL_MAX_X, 0, width * (1 - CONTROL_MAX_X), height)
+  if (control === 'palm') {
+    context.fillRect(0, 0, width * CONTROL_MIN_X, height)
+    context.fillRect(width * CONTROL_MAX_X, 0, width * (1 - CONTROL_MAX_X), height)
 
-  context.strokeStyle = PREVIEW_COLORS[state]
-  context.lineWidth = 2
-  for (const boundary of CONTROL_BOUNDARIES) {
-    const x = width * boundary
-    context.beginPath()
-    context.moveTo(x, 0)
-    context.lineTo(x, height)
-    context.stroke()
+    context.strokeStyle = PREVIEW_COLORS[state]
+    context.lineWidth = 2
+    for (const boundary of CONTROL_BOUNDARIES) {
+      const x = width * boundary
+      context.beginPath()
+      context.moveTo(x, 0)
+      context.lineTo(x, height)
+      context.stroke()
+    }
+  } else {
+    const activeWidth = width * (CONTROL_MAX_X - CONTROL_MIN_X)
+    const activeHeight = height * (CONTROL_MAX_X - CONTROL_MIN_X)
+    context.fillRect(0, 0, width * CONTROL_MIN_X, height)
+    context.fillRect(width * CONTROL_MAX_X, 0, width * (1 - CONTROL_MAX_X), height)
+    context.fillRect(width * CONTROL_MIN_X, 0, activeWidth, height * CONTROL_MIN_X)
+    context.fillRect(width * CONTROL_MIN_X, height * CONTROL_MAX_X, activeWidth, height * (1 - CONTROL_MAX_X))
+    context.strokeStyle = PREVIEW_COLORS[state]
+    context.lineWidth = 2
+    context.strokeRect(width * CONTROL_MIN_X, height * CONTROL_MIN_X, activeWidth, activeHeight)
   }
 
   if (state !== 'lost' && landmarks !== null && landmarks.length >= 42) {
@@ -125,7 +150,9 @@ export function drawPreview(
     }
     context.stroke()
 
-    const point = palmPoint(landmarks, previewPalmScratch)
+    const point = control === 'palm'
+      ? palmPoint(landmarks, previewPalmScratch)
+      : fingertipPoint(landmarks, previewFingertipScratch)
     if (point !== null) {
       context.beginPath()
       context.arc(point.x * width, point.y * height, Math.max(5, width / 24), 0, Math.PI * 2)
@@ -141,3 +168,4 @@ export function drawPreview(
 }
 
 const previewPalmScratch: PreviewPoint = { x: 0, y: 0 }
+const previewFingertipScratch: PreviewPoint = { x: 0, y: 0 }

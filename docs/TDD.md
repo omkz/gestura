@@ -2,7 +2,7 @@
 
 **v0.2 · Single-player browser prototype**
 
-Egg Rush is playable. Bug Hunter is planned. The [game design document](GDD.md) defines the rules for both games.
+Egg Rush is playable. Bug Hunter's fingertip-input and activation prototype is implemented; target gameplay remains planned. The [game design document](GDD.md) defines the rules for both games.
 
 ## Runtime and ownership
 
@@ -13,7 +13,7 @@ Use Vite, strict TypeScript, Canvas 2D and `@mediapipe/tasks-vision`. Target des
 | File under `src/` | Responsibility |
 | --- | --- |
 | `main.ts` | Connect reusable platform services to the selected mini-game, initialize the camera and run one animation loop. |
-| `platform/mini-game.ts` | Define the small game contract used by the platform shell for state, updates, rendering, sound events, status and debug counts. |
+| `platform/mini-game.ts` | Define the small game contract used by the platform shell for state, palm/fingertip input, rendering, sound events, status and debug counts. |
 | `platform/hand.ts` | Manage worker/main-thread inference, transferable frame requests, normalized coordinates and landmarks. |
 | `platform/hand.worker.ts` | Load local MediaPipe assets, infer on transferred `ImageBitmap` frames and return compact results. |
 | `platform/preview.ts` | Draw the local mirrored camera preview and hand-control feedback without running inference. |
@@ -49,9 +49,9 @@ Acquire tracking after 300 ms of continuous detection. Treat 250 ms without a va
 
 Average the raw x coordinates of the wrist and four knuckles (0, 5, 9, 13, 17). Mirror once using `u = clamp((0.9 - x) / 0.8, 0, 1)`. This makes the active area 10%–90% of the camera image. Map 0–1 between the basket's leftmost and rightmost legal centers. Keep the basket fully visible.
 
-### Bug Hunter input (planned)
+### Bug Hunter input
 
-`MiniGame.update` currently accepts a single horizontal coordinate. Extend the input to carry the existing palm value and an optional fingertip point from the same inference. Egg Rush continues to use only the palm value for movement. Distinguish a render frame with no new result from a fresh result with no hand.
+`MiniGame.update` carries the existing palm value, an optional fingertip point and the thumbs-up classification from the same inference. Egg Rush continues to use only the palm value for movement. A `null` input means a render frame with no new result; a fresh input with null coordinates means no valid hand sample.
 
 Read index fingertip landmark 8 from the packed array at offsets 16 and 17. Reject missing or non-finite coordinates. Map the middle 80% of each camera axis to the logical playfield. Mirror x once. The camera and canvas both measure y from the top.
 

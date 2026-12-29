@@ -9,8 +9,9 @@ describe('Egg Rush mini-game adapter', () => {
     expect(eggRush.statusText(game)).toBe('Thumbs up to start!')
     expect(eggRush.countObjects(game)).toBe(0)
     expect(eggRush.countEffects(game)).toBe(0)
+    expect(eggRush.control).toBe('palm')
 
-    const next = eggRush.update(game, 0.5, 0, false)
+    const next = eggRush.update(game, { palm: 0.5, fingertip: null, thumbsUp: false }, 0)
     expect(next.phase).toBe('ready')
     expect(eggRush.countObjects(next)).toBe(next.eggs.length)
     expect(eggRush.countEffects(next)).toBe(next.effects.length)

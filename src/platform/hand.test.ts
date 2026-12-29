@@ -13,6 +13,7 @@ vi.mock('@mediapipe/tasks-vision', () => ({
 import {
   createWorkerHandTracker,
   createMainThreadHandTracker,
+  fingertipPoint,
   hasWebGL2,
   inferImageFrame,
   loadHandLandmarker,
@@ -101,6 +102,29 @@ describe('palmX', () => {
   it('returns null when the required landmarks are missing or invalid', () => {
     expect(palmX([{ x: 0 }])).toBeNull()
     expect(palmX(Array.from({ length: 21 }, () => ({ x: Number.NaN })))).toBeNull()
+  })
+})
+
+describe('fingertipPoint', () => {
+  it('reads index fingertip landmark 8 into a reusable point', () => {
+    const landmarks = new Float32Array(HAND_LANDMARK_COUNT * 2)
+    landmarks[16] = 0.73
+    landmarks[17] = 0.28
+    const out = { x: 0, y: 0 }
+
+    expect(fingertipPoint(landmarks, out)).toBe(out)
+    expect(out).toEqual({ x: Math.fround(0.73), y: Math.fround(0.28) })
+  })
+
+  it('rejects missing, short, or non-finite fingertip coordinates', () => {
+    expect(fingertipPoint(null)).toBeNull()
+    expect(fingertipPoint(new Float32Array(17))).toBeNull()
+    const landmarks = new Float32Array(42)
+    landmarks[16] = Number.NaN
+    expect(fingertipPoint(landmarks)).toBeNull()
+    landmarks[16] = 0.5
+    landmarks[17] = Number.POSITIVE_INFINITY
+    expect(fingertipPoint(landmarks)).toBeNull()
   })
 })
 

@@ -1,7 +1,7 @@
 import './style.css'
 import { createSoundPlayer, type SoundId } from './platform/audio'
 import { isThumbsUp } from './platform/gesture'
-import { createHandTracker, type HandTracker, type HandWorkerPort } from './platform/hand'
+import { createHandTracker, fingertipPoint, type HandTracker, type HandWorkerPort } from './platform/hand'
 import {
   copyTextToClipboard,
   createPerfMonitor,
@@ -9,10 +9,19 @@ import {
   isDebugToggleKey,
   readHeapUsage,
 } from './platform/perf'
-import { classifyHand, drawPreview, isPreviewToggleKey, palmPoint, previewSize, shouldDrawPreview } from './platform/preview'
+import {
+  classifyFingertip,
+  classifyHand,
+  drawPreview,
+  isPreviewToggleKey,
+  palmPoint,
+  previewSize,
+  shouldDrawPreview,
+} from './platform/preview'
 import { computeStageLayout } from './platform/layout'
 import { createPauseClock, focusTrapIndex, isSettingsCloseKey } from './platform/settings'
-import { eggRush } from './games/egg-rush'
+import type { HandInput } from './platform/mini-game'
+import { selectGame } from './games'
 
 const app = document.querySelector<HTMLElement>('#app')!
 const stage = document.querySelector<HTMLElement>('#stage')!
@@ -42,9 +51,10 @@ const soundPlayer = createSoundPlayer()
 const soundEvents: SoundId[] = []
 const perfMonitor = createPerfMonitor()
 const pauseClock = createPauseClock()
+const selectedGame = selectGame(window.location.search)
 const perfCounts = {
   objects: 0,
-  objectLabel: eggRush.objectLabel,
+  objectLabel: selectedGame.objectLabel,
   effects: 0,
   audioVoices: 0,
   heapUsedBytes: null as number | null,
@@ -56,7 +66,7 @@ motionPreference.addEventListener('change', (event) => {
   renderOptions.reducedMotion = event.matches
 })
 
-let game = eggRush.create()
+let game: unknown = selectedGame.create()
 let tracker: HandTracker | null = null
 let cameraStream: MediaStream | null = null
 let sessionAbortController: AbortController | null = null
@@ -158,11 +168,11 @@ async function setFullscreen(enabled: boolean): Promise<void> {
   syncSettings()
 }
 
-function advanceGame(sample: number | null, nowMs: number, thumbsUp?: boolean): void {
+function advanceGame(input: HandInput | null, nowMs: number): void {
   const previous = game
-  const next = eggRush.update(game, sample, nowMs, thumbsUp)
+  const next = selectedGame.update(game, input, nowMs)
   game = next
-  eggRush.collectSounds(previous, next, soundEvents)
+  selectedGame.collectSounds(previous, next, soundEvents)
   try {
     for (const sound of soundEvents) soundPlayer.play(sound)
   } catch (error) {
@@ -178,7 +188,7 @@ function showStatus(message: string): void {
 }
 
 function updateTrackingStatus(): void {
-  showStatus(eggRush.statusText(game))
+  showStatus(selectedGame.statusText(game))
 }
 
 function stopSession(): void {
@@ -208,8 +218,8 @@ function stopSession(): void {
 function failSession(id: number, message: string): void {
   if (id !== sessionId) return
   stopSession()
-  game = eggRush.reset(game)
-  eggRush.render(context, game, renderOptions)
+  game = selectedGame.reset(game)
+  selectedGame.render(context, game, renderOptions)
   showStatus(message)
   retryButton.hidden = false
 }
@@ -240,6 +250,8 @@ function startRenderLoop(id: number): void {
   let latestLandmarks: Float32Array | null = null
   let latestLandmarkAt: number | null = null
   const palmScratch = { x: 0, y: 0 }
+  const fingertipScratch = { x: 0, y: 0 }
+  const handInputScratch: HandInput = { palm: null, fingertip: null, thumbsUp: false }
 
   const frame = (nowMs: number): void => {
     if (id !== sessionId || tracker === null) return
@@ -251,12 +263,14 @@ function startRenderLoop(id: number): void {
         if (debugEnabled) perfMonitor.recordInference(result.durationMs)
         latestLandmarks = result.landmarks
         latestLandmarkAt = nowMs
+        handInputScratch.palm = result.x
+        handInputScratch.fingertip = fingertipPoint(result.landmarks, fingertipScratch)
+        handInputScratch.thumbsUp = isThumbsUp(result.landmarks)
       }
       if (!settingsOpen) {
         advanceGame(
-          result?.x ?? null,
+          result === null ? null : handInputScratch,
           pauseClock.now(nowMs),
-          result === null ? undefined : isThumbsUp(result.landmarks),
         )
       }
 
@@ -279,7 +293,7 @@ function startRenderLoop(id: number): void {
       return
     }
 
-    eggRush.render(context, game, renderOptions)
+    selectedGame.render(context, game, renderOptions)
     updateTrackingStatus()
 
     updatePreviewVisibility()
@@ -291,16 +305,20 @@ function startRenderLoop(id: number): void {
           previewCanvas.width = size.width
           previewCanvas.height = size.height
         }
-        const point = palmPoint(latestLandmarks, palmScratch)
+        const point = selectedGame.control === 'palm'
+          ? palmPoint(latestLandmarks, palmScratch)
+          : fingertipPoint(latestLandmarks, fingertipScratch)
         const ageMs = latestLandmarkAt === null ? Number.POSITIVE_INFINITY : nowMs - latestLandmarkAt
-        const state = classifyHand(point?.x ?? null, ageMs)
-        drawPreview(previewContext, video, latestLandmarks, state, size.width, size.height)
+        const state = selectedGame.control === 'palm'
+          ? classifyHand(point?.x ?? null, ageMs)
+          : classifyFingertip(point, ageMs)
+        drawPreview(previewContext, video, latestLandmarks, state, size.width, size.height, selectedGame.control)
       }
     }
 
     if (debugEnabled) {
-      perfCounts.objects = eggRush.countObjects(game)
-      perfCounts.effects = eggRush.countEffects(game)
+      perfCounts.objects = selectedGame.countObjects(game)
+      perfCounts.effects = selectedGame.countEffects(game)
       perfCounts.audioVoices = soundPlayer.activeVoiceCount
       perfCounts.inferenceMode = tracker.mode === 'worker' ? 'Worker' : 'Main Thread'
       perfCounts.inferenceDelegate = tracker.delegate
@@ -361,7 +379,7 @@ async function startSession(): Promise<void> {
     }
 
     tracker = loadedTracker
-    game = eggRush.reset(game)
+    game = selectedGame.reset(game)
     startRenderLoop(id)
   } catch (error) {
     if (id !== sessionId) return
@@ -443,7 +461,7 @@ document.addEventListener('fullscreenchange', () => {
 })
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(applyStageLayout).observe(dock)
 
-eggRush.render(context, game, renderOptions)
+selectedGame.render(context, game, renderOptions)
 syncSettings()
 applyStageLayout()
 void startSession()

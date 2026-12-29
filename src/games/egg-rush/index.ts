@@ -6,7 +6,9 @@ import { collectEggRushSoundEvents } from './sounds'
 export const eggRush: MiniGame<GameState> = {
   create: createGame,
   reset: resetGame,
-  update: updateGame,
+  update(state, input, nowMs) {
+    return updateGame(state, input?.palm ?? null, nowMs, input?.thumbsUp)
+  },
   render: renderGame,
   collectSounds: collectEggRushSoundEvents,
   statusText(state) {
@@ -22,6 +24,7 @@ export const eggRush: MiniGame<GameState> = {
     return messages[state.phase]
   },
   objectLabel: 'Eggs',
+  control: 'palm',
   countObjects: (state) => state.eggs.length,
   countEffects: (state) => state.effects.length,
 }

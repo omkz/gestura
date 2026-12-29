@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   classifyHand,
+  classifyFingertip,
   drawPreview,
   isPreviewToggleKey,
   palmPoint,
@@ -18,6 +19,7 @@ function makePreviewContext() {
     scale: vi.fn(),
     drawImage: vi.fn(),
     fillRect: vi.fn(),
+    strokeRect: vi.fn(),
     beginPath: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
@@ -76,6 +78,16 @@ describe('hand feedback', () => {
     expect(classifyHand(Number.NaN, 0)).toBe('lost')
   })
 
+  it('classifies fingertip points against the central rectangle and tracking age', () => {
+    expect(classifyFingertip({ x: 0.1, y: 0.9 }, 0)).toBe('inside')
+    expect(classifyFingertip({ x: 0.09, y: 0.5 }, 0)).toBe('outside')
+    expect(classifyFingertip({ x: 0.5, y: 0.91 }, 0)).toBe('outside')
+    expect(classifyFingertip({ x: 0.5, y: 0.5 }, 249)).toBe('inside')
+    expect(classifyFingertip({ x: 0.5, y: 0.5 }, 250)).toBe('lost')
+    expect(classifyFingertip(null, 0)).toBe('lost')
+    expect(classifyFingertip({ x: Number.NaN, y: 0.5 }, 0)).toBe('lost')
+  })
+
   it('accepts V without modifiers or repeats as the preview toggle', () => {
     expect(isPreviewToggleKey({ key: 'v' })).toBe(true)
     expect(isPreviewToggleKey({ key: 'V' })).toBe(true)
@@ -114,5 +126,18 @@ describe('drawPreview', () => {
     expect(context.moveTo).toHaveBeenCalledTimes(2)
     expect(context.arc).not.toHaveBeenCalled()
     expect(context.strokeStyle).toBe(PREVIEW_COLORS.lost)
+  })
+
+  it('shades outside the active rectangle and highlights the fingertip', () => {
+    const context = makePreviewContext()
+    const landmarks = makeLandmarks()
+
+    drawPreview(context, {} as HTMLVideoElement, landmarks, 'inside', 100, 50, 'fingertip')
+
+    expect(context.fillRect).toHaveBeenCalledTimes(4)
+    expect(context.fillRect).toHaveBeenNthCalledWith(3, 10, 0, 80, 5)
+    expect(context.fillRect).toHaveBeenNthCalledWith(4, 10, 45, 80, expect.closeTo(5))
+    expect(context.strokeRect).toHaveBeenCalledWith(10, 5, 80, 40)
+    expect(context.arc).toHaveBeenCalledOnce()
   })
 })

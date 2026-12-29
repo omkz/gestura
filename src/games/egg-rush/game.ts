@@ -7,7 +7,14 @@ import {
   type DropPattern,
   type PracticeSettings,
 } from './pattern'
-import { TRACKING_LOSS_MS } from '../../platform/hand'
+import {
+  ACTIVATION_HOLD_MS,
+  updateActivation,
+  updateTrackingStatus,
+  type TrackingStatus,
+} from '../../platform/tracking'
+
+export { ACTIVATION_HOLD_MS } from '../../platform/tracking'
 
 export const WORLD_WIDTH = 640
 export const WORLD_HEIGHT = 480
@@ -25,14 +32,12 @@ export const COUNTDOWN_MS = 3_000
 export const RESUME_COUNTDOWN_MS = 2_000
 export const PAUSE_RESET_MS = 10_000
 export const RESULTS_MS = 5_000
-export const ACTIVATION_HOLD_MS = 500
 export const POINTS_BY_KIND: Readonly<Record<DropKind, number>> = {
   normal: 10,
   golden: 30,
   bomb: -20,
 }
 
-export type TrackingStatus = 'searching' | 'tracking' | 'lost'
 export type GamePhase = 'ready' | 'practice' | 'countdown' | 'play' | 'paused' | 'resuming' | 'results'
 
 export interface Egg {
@@ -75,7 +80,6 @@ export interface GameState {
   effects: GameEffect[]
 }
 
-const ACQUISITION_MS = 300
 const MAX_SIMULATION_STEP_MS = 100
 
 type TrackingUpdate = Pick<GameState, 'basketCenterX' | 'trackingStatus' | 'acquisitionStartedAt' | 'lastSampleAt'>
@@ -122,35 +126,11 @@ export function createGame(
 }
 
 function updateTracking(state: GameState, sample: number | null, nowMs: number): TrackingUpdate {
-  let { basketCenterX, trackingStatus, acquisitionStartedAt, lastSampleAt } = state
-
-  if (sample !== null && Number.isFinite(sample)) {
-    if (lastSampleAt === null || nowMs - lastSampleAt >= TRACKING_LOSS_MS) {
-      trackingStatus = 'searching'
-      acquisitionStartedAt = nowMs
-    }
-
-    lastSampleAt = nowMs
-
-    if (
-      trackingStatus !== 'tracking' &&
-      acquisitionStartedAt !== null &&
-      nowMs - acquisitionStartedAt >= ACQUISITION_MS
-    ) {
-      trackingStatus = 'tracking'
-      basketCenterX = basketCenterFromUnit(sample)
-    } else if (trackingStatus === 'tracking') {
-      basketCenterX = basketCenterFromUnit(sample)
-    }
-  } else if (lastSampleAt !== null && nowMs - lastSampleAt >= TRACKING_LOSS_MS) {
-    if (trackingStatus === 'tracking' || acquisitionStartedAt !== null) {
-      trackingStatus = 'lost'
-    }
-    acquisitionStartedAt = null
-    lastSampleAt = null
-  }
-
-  return { basketCenterX, trackingStatus, acquisitionStartedAt, lastSampleAt }
+  const tracking = updateTrackingStatus(state, sample !== null && Number.isFinite(sample), nowMs)
+  const basketCenterX = sample !== null && Number.isFinite(sample) && tracking.trackingStatus === 'tracking'
+    ? basketCenterFromUnit(sample)
+    : state.basketCenterX
+  return { ...tracking, basketCenterX }
 }
 
 function rimCrossingTime(egg: Egg): number {
@@ -365,13 +345,13 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
     case 'ready':
       {
         const validSample = sample !== null && Number.isFinite(sample)
-        let activationStartedAt = next.activationStartedAt
-        if (thumbsUp !== undefined) {
-          activationStartedAt = validSample && thumbsUp
-            ? activationStartedAt ?? nowMs
-            : null
-        }
-        if (tracking.lastSampleAt === null) activationStartedAt = null
+        const activationStartedAt = updateActivation(
+          next.activationStartedAt,
+          validSample,
+          thumbsUp,
+          tracking.lastSampleAt,
+          nowMs,
+        )
         if (
           isTracking &&
           activationStartedAt !== null &&

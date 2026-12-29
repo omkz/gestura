@@ -1,10 +1,11 @@
+import type { Point2D } from './mini-game'
+export { TRACKING_LOSS_MS } from './tracking'
+
 const PALM_LANDMARKS = [0, 5, 9, 13, 17] as const
 
 export const CONTROL_MIN_X = 0.1
 export const CONTROL_MAX_X = 0.9
 export const HAND_LANDMARK_COUNT = 21
-export const TRACKING_LOSS_MS = 250
-
 export type HandLandmark = { x: number; y?: number }
 export type HandDelegate = 'GPU' | 'CPU'
 
@@ -93,6 +94,19 @@ export function packLandmarks(
     out[index * 2 + 1] = landmark.y
   }
 
+  return out
+}
+
+export function fingertipPoint(
+  landmarks: Float32Array | null,
+  out: Point2D = { x: 0, y: 0 },
+): Point2D | null {
+  if (landmarks === null || landmarks.length < 18) return null
+  const x = landmarks[16]
+  const y = landmarks[17]
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  out.x = x
+  out.y = y
   return out
 }
 
