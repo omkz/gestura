@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createPauseClock } from '../../platform/settings'
 import {
   COUNTDOWN_MS,
   PLAY_DURATION_MS,
@@ -110,6 +111,18 @@ describe('Bug Hunter tracking and activation', () => {
     expect(game.crosshair?.y).toBe(240)
   })
 
+  it('requires a fresh thumbs-up sample to complete activation', () => {
+    let game = createGame()
+    for (let nowMs = 0; nowMs <= 300; nowMs += 50) {
+      game = updateGame(game, handInput(0.7, 0.5, true), nowMs)
+    }
+    game = updateGame(game, null, 500)
+
+    expect(game.phase).toBe('ready')
+    game = updateGame(game, handInput(0.7, 0.5, true), 525)
+    expect(game.phase).toBe('practice')
+  })
+
   it('moves the crosshair only for fresh samples and keeps it between results', () => {
     let game = acquireTracking()
     expect(game.crosshair).toEqual({ x: 320, y: 240 })
@@ -154,6 +167,21 @@ describe('Bug Hunter collision and round flow', () => {
     expect(phaseRemainingMs(game)).toBe(0)
   })
 
+  it('excludes Settings pause time from the elapsed round timer', () => {
+    const clock = createPauseClock()
+    const playing = startPlay()
+    const pauseAt = playing.nowMs + 50
+    let game = updateGame(playing.game, null, clock.now(pauseAt))
+    const elapsedBeforePause = game.roundElapsedMs
+    clock.pause(pauseAt)
+    expect(clock.now(pauseAt + 30_000)).toBe(pauseAt)
+    clock.resume(pauseAt + 30_000)
+    game = updateGame(game, null, clock.now(pauseAt + 30_050))
+
+    expect(game.roundElapsedMs - elapsedBeforePause).toBe(50)
+    expect(remainingPlayMs(game)).toBe(PLAY_DURATION_MS - game.roundElapsedMs)
+  })
+
   it('awards one swept hit, tracks streaks, and cannot hit twice without another target', () => {
     const playing = startPlay()
     const started = baselineOutsideTarget(playing.game, playing.nowMs)
@@ -194,6 +222,28 @@ describe('Bug Hunter collision and round flow', () => {
     expect(game.score).toBe(0)
     expect(game.target?.armed).toBe(true)
     game = updateGame(game, screenInput(target.x, target.y), nowMs += 50)
+    expect(game.score).toBe(10)
+  })
+
+  it('resets the sweep baseline when a target spawns but keeps later fast sweeps valid', () => {
+    let { game, nowMs } = startPlay()
+    const target = game.pattern.positions[1]!
+    game = {
+      ...game,
+      target: null,
+      targetIndex: 1,
+      nextSpawnAt: game.playClockMs + 50,
+      sweepFrom: { x: target.x - 60, y: target.y },
+      crosshair: { x: target.x + 60, y: target.y },
+    }
+
+    game = updateGame(game, null, nowMs += 50)
+    expect(game.target?.id).toBe(1)
+    expect(game.sweepFrom).toBeNull()
+    game = updateGame(game, screenInput(target.x + 60, target.y), nowMs += 50)
+    expect(game.score).toBe(0)
+
+    game = updateGame(game, screenInput(target.x - 60, target.y), nowMs += 50)
     expect(game.score).toBe(10)
   })
 
@@ -342,6 +392,8 @@ describe('Bug Hunter collision and round flow', () => {
     game = {
       ...game,
       playClockMs: PLAY_DURATION_MS - 100,
+      roundElapsedMs: PLAY_DURATION_MS - 100,
+      phaseStartedAt: nowMs - (PLAY_DURATION_MS - 100),
       sweepFrom: { x: target.x - 60, y: target.y },
       score: 20,
       catches: 2,
@@ -351,6 +403,7 @@ describe('Bug Hunter collision and round flow', () => {
     game = updateGame(game, screenInput(target.x + 60, target.y), nowMs += 100)
     expect(game.phase).toBe('results')
     expect(game.playClockMs).toBe(PLAY_DURATION_MS)
+    expect(game.roundElapsedMs).toBe(PLAY_DURATION_MS)
     expect(game.score).toBe(20)
     expect(game.catches).toBe(2)
     expect(remainingPlayMs(game)).toBe(0)
@@ -358,5 +411,33 @@ describe('Bug Hunter collision and round flow', () => {
     expect(game.phase).toBe('ready')
     expect(game.score).toBe(0)
     expect(game.longestStreak).toBe(0)
+  })
+
+  it('ends on elapsed round time with bounded simulation and no timeout-step hit', () => {
+    let { game, nowMs } = startPlay()
+    const playStartedAt = nowMs
+    const lastBeforeCutoff = playStartedAt + PLAY_DURATION_MS - 250
+    while (nowMs < lastBeforeCutoff) {
+      const previousClock = game.playClockMs
+      nowMs += 250
+      game = updateGame(game, screenInput(320, 240), nowMs)
+      expect(game.playClockMs - previousClock).toBeLessThanOrEqual(100)
+    }
+
+    const target = game.target!
+    game = {
+      ...game,
+      target: { ...target, expiresAt: game.playClockMs + 1_000, armed: true },
+      nextSpawnAt: Number.POSITIVE_INFINITY,
+      sweepFrom: { x: target.x - 60, y: target.y },
+      lastSampleAt: nowMs,
+    }
+    const previousClock = game.playClockMs
+    game = updateGame(game, screenInput(target.x + 60, target.y), nowMs + 250)
+
+    expect(game.phase).toBe('results')
+    expect(game.roundElapsedMs).toBe(PLAY_DURATION_MS)
+    expect(game.playClockMs - previousClock).toBeLessThanOrEqual(100)
+    expect(game.score).toBe(0)
   })
 })

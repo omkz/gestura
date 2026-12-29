@@ -28,6 +28,7 @@ function phaseState(phase: GameState['phase'], lastUpdateAt: number, playClockMs
     phaseStartedAt: 0,
     lastUpdateAt,
     playClockMs,
+    roundElapsedMs: playClockMs,
   }
 }
 

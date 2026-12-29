@@ -76,9 +76,9 @@ Open the compact settings panel from the gear. Sound reflects the persisted mute
 
 | State | Behavior and transition |
 | --- | --- |
-| Ready | Show “Thumbs up to start!” and a progress ring. Hold a thumbs-up with either hand for 500 ms to start practice. Reset progress on a fresh non-matching sample or tracking loss. |
+| Ready | Show “Thumbs up to start!” and a progress ring. Hold a thumbs-up with either hand for 500 ms to start practice; completion requires a fresh valid thumbs-up result. Reset progress on a fresh non-matching sample or tracking loss. |
 | Practice | Drop one slow egg at a time in Egg Rush. In Bug Hunter, place one stationary bug away from the crosshair with no expiry. The first catch or hit starts a three-second countdown and earns no points. |
-| Play | Start with zero points and cleared counters. Advance the clock, objects and spawn timers regardless of tracking. Stop scoring at 60 seconds. |
+| Play | Start with zero points and cleared counters. Advance the monotonic round timer, objects and spawn timers regardless of tracking; bound each simulation step to 100 ms. Exclude Settings pause time and stop scoring at 60 seconds of elapsed play time. |
 | Tracking lost during play | Do not pause or reset. Hold the Egg Rush basket at its last valid position; hide the Bug Hunter crosshair. Restore control on the next valid sample without a collision sweep across the gap. |
 | Results | Show points and catches for five seconds. Include the longest streak in Bug Hunter. Reset to Ready for the next player. |
 
@@ -110,7 +110,7 @@ Start with one ordinary bug at a time. Generate the same sequence of positions f
 Camera samples arrive less often than render frames. A fast sweep can cross a bug even when both sampled positions fall outside it.
 
 1. On each fresh valid sample, test the segment between the previous and current crosshair centers against the target circle. Count a hit if the closest point on the segment is within the radius. If the points coincide, test the current point directly.
-2. Only test movement during the current target's lifetime. If the cursor is already inside at spawn, wait for it to leave and re-enter. Never carry a sweep across a target change.
+2. Only test movement during the current target's lifetime. Reset the sweep baseline whenever a bug spawns. If the cursor is already inside at spawn, wait for it to leave and re-enter. Never carry a sweep across a target change.
 3. Discard the previous point on missing hand data, tracking loss or reset. Use the first point after a break as a new baseline. Reacquiring a hand cannot score from a sweep across the gap.
 4. Resolve each target once. At expiry the bug escapes. At the round cutoff freeze the score. A render frame without a new camera result can advance clocks but cannot cause a hit.
 

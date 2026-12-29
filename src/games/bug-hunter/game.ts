@@ -45,6 +45,7 @@ export interface GameState {
   lastUpdateAt: number | null
   crosshair: Point2D | null
   playClockMs: number
+  roundElapsedMs: number
   target: BugTarget | null
   targetIndex: number
   nextSpawnAt: number
@@ -106,6 +107,7 @@ function clearRound(state: GameState): GameState {
     ...state,
     activationStartedAt: null,
     playClockMs: 0,
+    roundElapsedMs: 0,
     target: null,
     targetIndex: 0,
     nextSpawnAt: 0,
@@ -160,6 +162,7 @@ export function createGame(pattern: TargetPattern = DEFAULT_TARGET_PATTERN): Gam
     lastUpdateAt: null,
     crosshair: null,
     playClockMs: 0,
+    roundElapsedMs: 0,
     target: null,
     targetIndex: 0,
     nextSpawnAt: 0,
@@ -181,10 +184,15 @@ export function resumeGame(state: GameState): GameState {
 }
 
 function updatePlay(state: GameState, next: GameState, hasFreshSample: boolean, nowMs: number, stepMs: number): GameState {
-  const toClock = Math.min(PLAY_DURATION_MS, state.playClockMs + stepMs)
-  const advanced: GameState = { ...next, playClockMs: toClock }
+  const roundElapsedMs = Math.max(
+    state.roundElapsedMs,
+    Math.min(PLAY_DURATION_MS, Math.max(0, nowMs - (state.phaseStartedAt ?? nowMs))),
+  )
+  const simulationStepMs = Math.min(stepMs, Math.max(0, PLAY_DURATION_MS - state.roundElapsedMs))
+  const toClock = Math.min(PLAY_DURATION_MS, state.playClockMs + simulationStepMs)
+  const advanced: GameState = { ...next, playClockMs: toClock, roundElapsedMs }
 
-  if (toClock >= PLAY_DURATION_MS) {
+  if (roundElapsedMs >= PLAY_DURATION_MS) {
     return { ...advanced, phase: 'results', phaseStartedAt: nowMs, target: null, sweepFrom: null }
   }
 
@@ -214,6 +222,7 @@ function updatePlay(state: GameState, next: GameState, hasFreshSample: boolean, 
     targetIndex += 1
     nextSpawnAt = Number.POSITIVE_INFINITY
     spawned = true
+    sweepFrom = null
   }
 
   let score = state.score
@@ -282,6 +291,8 @@ export function updateGame(state: GameState, input: HandInput | null, nowMs: num
     case 'ready':
       if (
         isTracking &&
+        hasFreshSample &&
+        input?.thumbsUp === true &&
         next.activationStartedAt !== null &&
         nowMs - next.activationStartedAt >= ACTIVATION_HOLD_MS
       ) {
@@ -308,6 +319,7 @@ export function updateGame(state: GameState, input: HandInput | null, nowMs: num
           phase: 'countdown',
           phaseStartedAt: nowMs,
           playClockMs: 0,
+          roundElapsedMs: 0,
           target: null,
           nextSpawnAt: 0,
           sweepFrom: null,
@@ -335,6 +347,7 @@ export function updateGame(state: GameState, input: HandInput | null, nowMs: num
           phase: 'play',
           phaseStartedAt: nowMs,
           playClockMs: 0,
+          roundElapsedMs: 0,
           target,
           targetIndex: 1,
           nextSpawnAt: Number.POSITIVE_INFINITY,
@@ -372,7 +385,7 @@ export function phaseRemainingMs(state: GameState): number {
 }
 
 export function remainingPlayMs(state: GameState): number {
-  return Math.max(0, PLAY_DURATION_MS - state.playClockMs)
+  return Math.max(0, PLAY_DURATION_MS - state.roundElapsedMs)
 }
 
 export function targetLifeFraction(target: BugTarget, playClockMs: number): number {

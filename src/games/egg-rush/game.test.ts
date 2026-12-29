@@ -4,6 +4,8 @@ import {
   BASKET_OPENING_HALF_WIDTH,
   BASKET_WIDTH,
   BREAK_Y,
+  BASKET_RIM_Y,
+  EGG_SPAWN_Y,
   ACTIVATION_HOLD_MS,
   PLAY_DURATION_MS,
   WORLD_WIDTH,
@@ -95,6 +97,7 @@ describe('settings pause integration', () => {
     game = updateGame(game, 0.5, clock.now(50))
 
     const timeBeforePause = game.playClockMs
+    const roundTimeBeforePause = game.roundElapsedMs
     const remainingBeforePause = remainingPlayMs(game)
     clock.pause(50)
     expect(clock.now(30_050)).toBe(50)
@@ -103,6 +106,7 @@ describe('settings pause integration', () => {
 
     expect(game.trackingStatus).toBe('tracking')
     expect(game.playClockMs - timeBeforePause).toBeLessThanOrEqual(50)
+    expect(game.roundElapsedMs - roundTimeBeforePause).toBe(50)
     expect(remainingPlayMs(game)).toBe(remainingBeforePause - (game.playClockMs - timeBeforePause))
   })
 })
@@ -171,6 +175,18 @@ describe('thumbs-up activation', () => {
     timed = step(timed, 0.5, ACTIVATION_HOLD_MS)
     expect(timed.game.phase).toBe('practice')
     expect(timed.game.activationStartedAt).toBeNull()
+  })
+
+  it('requires a fresh thumbs-up sample to complete activation', () => {
+    let game = createGame()
+    for (let nowMs = 0; nowMs <= 300; nowMs += 50) {
+      game = updateGame(game, 0.5, nowMs, true)
+    }
+    game = updateGame(game, null, 500)
+
+    expect(game.phase).toBe('ready')
+    game = updateGame(game, 0.5, 525, true)
+    expect(game.phase).toBe('practice')
   })
 
   it('resets progress when the gesture is interrupted', () => {
@@ -489,6 +505,42 @@ describe('round flow', () => {
 
     timed = step(timed, 0.5, playStart + 61_000)
     expect(timed.game.catches).toBe(1)
+  })
+
+  it('ends on elapsed round time with bounded simulation and excludes a cutoff-step catch', () => {
+    const pattern: DropPattern = {
+      cycleMs: 120_000,
+      drops: [{ atMs: PLAY_DURATION_MS, unitX: 0.5, fallMs: 1_000 }],
+    }
+    let timed = startPlay(pattern)
+    const playStart = timed.now
+    const lastBeforeCutoff = playStart + PLAY_DURATION_MS - 250
+    while (timed.now < lastBeforeCutoff) {
+      const nextTime = Math.min(lastBeforeCutoff, timed.now + 250)
+      const previousClock = timed.game.playClockMs
+      timed.game = updateGame(timed.game, 0.5, nextTime)
+      expect(timed.game.playClockMs - previousClock).toBeLessThanOrEqual(100)
+      timed.now = nextTime
+    }
+
+    const previousClock = timed.game.playClockMs
+    const rimCrossingFallMs = 100 * (BREAK_Y - EGG_SPAWN_Y) / (BASKET_RIM_Y - EGG_SPAWN_Y)
+    timed.game = {
+      ...timed.game,
+      eggs: [{
+        id: 99,
+        x: timed.game.basketCenterX,
+        spawnAt: previousClock,
+        fallMs: rimCrossingFallMs,
+        kind: 'normal',
+      }],
+    }
+    timed.game = updateGame(timed.game, 0.5, timed.now + 250)
+
+    expect(timed.game.phase).toBe('results')
+    expect(timed.game.roundElapsedMs).toBe(PLAY_DURATION_MS)
+    expect(timed.game.playClockMs - previousClock).toBeLessThanOrEqual(100)
+    expect(timed.game.catches).toBe(0)
   })
 
   it('shows results for five seconds, then resets cleanly for consecutive rounds', () => {

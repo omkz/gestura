@@ -67,6 +67,7 @@ export interface GameState {
   lastSampleAt: number | null
   lastUpdateAt: number | null
   playClockMs: number
+  roundElapsedMs: number
   effectClockMs: number
   nextDropIndex: number
   practiceDrops: number
@@ -111,6 +112,7 @@ export function createGame(
     lastSampleAt: null,
     lastUpdateAt: null,
     playClockMs: 0,
+    roundElapsedMs: 0,
     effectClockMs: 0,
     nextDropIndex: 0,
     practiceDrops: 0,
@@ -206,6 +208,7 @@ function clearRound(state: GameState): GameState {
     basketCenterX: WORLD_WIDTH / 2,
     activationStartedAt: null,
     playClockMs: 0,
+    roundElapsedMs: 0,
     nextDropIndex: 0,
     practiceDrops: 0,
     nextPracticeAt: state.practice.firstDelayMs,
@@ -255,6 +258,7 @@ function advancePractice(state: GameState, next: GameState, stepMs: number, nowM
       phase: 'countdown',
       phaseStartedAt: nowMs,
       playClockMs: 0,
+      roundElapsedMs: 0,
       practiceDrops,
       eggs: [],
       effects,
@@ -272,8 +276,13 @@ function advancePractice(state: GameState, next: GameState, stepMs: number, nowM
 }
 
 function advancePlay(state: GameState, next: GameState, stepMs: number, nowMs: number): GameState {
+  const roundElapsedMs = Math.max(
+    state.roundElapsedMs,
+    Math.min(PLAY_DURATION_MS, Math.max(0, nowMs - (state.phaseStartedAt ?? nowMs))),
+  )
   const fromClock = state.playClockMs
-  const toClock = fromClock + Math.min(stepMs, PLAY_DURATION_MS - fromClock)
+  const simulationStepMs = Math.min(stepMs, Math.max(0, PLAY_DURATION_MS - state.roundElapsedMs))
+  const toClock = fromClock + Math.min(simulationStepMs, PLAY_DURATION_MS - fromClock)
   const eggs = state.eggs.slice()
   let nextDropIndex = state.nextDropIndex
 
@@ -297,7 +306,7 @@ function advancePlay(state: GameState, next: GameState, stepMs: number, nowMs: n
     next.basketCenterX,
     state.effectClockMs,
     false,
-    PLAY_DURATION_MS,
+    roundElapsedMs >= PLAY_DURATION_MS ? toClock : PLAY_DURATION_MS,
   )
   let score = state.score
   step.hits.sort((a, b) => a.atMs - b.atMs)
@@ -309,6 +318,7 @@ function advancePlay(state: GameState, next: GameState, stepMs: number, nowMs: n
   const advanced: GameState = {
     ...next,
     playClockMs: toClock,
+    roundElapsedMs,
     nextDropIndex,
     catches: state.catches + step.caught,
     score,
@@ -316,7 +326,7 @@ function advancePlay(state: GameState, next: GameState, stepMs: number, nowMs: n
     effects: step.effects.length > 0 ? next.effects.concat(step.effects) : next.effects,
   }
 
-  if (toClock >= PLAY_DURATION_MS) {
+  if (roundElapsedMs >= PLAY_DURATION_MS) {
     return { ...advanced, phase: 'results', phaseStartedAt: nowMs, eggs: [] }
   }
   return advanced
@@ -354,6 +364,8 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
         )
         if (
           isTracking &&
+          validSample &&
+          thumbsUp === true &&
           activationStartedAt !== null &&
           nowMs - activationStartedAt >= ACTIVATION_HOLD_MS
         ) {
@@ -380,6 +392,7 @@ export function updateGame(state: GameState, sample: number | null, nowMs: numbe
           phase: 'play',
           phaseStartedAt: nowMs,
           playClockMs: 0,
+          roundElapsedMs: 0,
           nextDropIndex: 0,
           catches: 0,
           eggs: [],
@@ -413,7 +426,7 @@ export function scoreOf(state: GameState): number {
 }
 
 export function remainingPlayMs(state: GameState): number {
-  return Math.max(0, PLAY_DURATION_MS - state.playClockMs)
+  return Math.max(0, PLAY_DURATION_MS - state.roundElapsedMs)
 }
 
 export function phaseRemainingMs(state: GameState): number {
